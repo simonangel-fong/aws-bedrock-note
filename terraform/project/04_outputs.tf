@@ -12,3 +12,8 @@ output "project_bucket_arn" {
   description = "Project-level S3 bucket ARN"
   value       = aws_s3_bucket.project.arn
 }
+
+output "eval_role_arn" {
+  description = "IAM service role ARN for Bedrock evaluation jobs"
+  value       = aws_iam_role.eval.arn
+}
