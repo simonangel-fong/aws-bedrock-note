@@ -1,11 +1,9 @@
-# Terraform Demo: AI Chatbot (Stateless)
+# AWS Bedrock Notes
 
-An `Terraform` demo to build an AI chatbot.
-
-- Diagram
-
-![pic](./docs/assets/chatbot_diagram.png)
-
-- Demo
-
-![pic](./docs/assets/chatbot.png)
+- [Bedrock Model](./model/model.md)
+- [Bedrock Modlel Evaluation](./model/eval.md)
+- Bedrock Prompt managemet
+- Bedrock Monitoring
+- Bedrock Guardrail
+- Bedrock KB
+`
