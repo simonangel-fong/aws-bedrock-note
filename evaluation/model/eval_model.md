@@ -13,6 +13,11 @@
     - [Check out result](#check-out-result)
     - [Clear up](#clear-up)
   - [Lab: LLM as a judge](#lab-llm-as-a-judge)
+    - [Variables and Dataset](#variables-and-dataset)
+    - [Create Job](#create-job-1)
+    - [List Jobs](#list-jobs-1)
+    - [Check out result](#check-out-result-1)
+    - [Clear up](#clear-up-1)
 
 ---
 
@@ -203,4 +208,155 @@ aws s3 rm s3://$BUCKET/evaluation/model/ --recursive
 
 ## Lab: LLM as a judge
 
-- test cases: 50 common DevOps engineer interview questions about Linux
+- Goal: use a **judge model** to score the answers of a **generator model** with the **AWS CLI**, using a **custom prompt dataset**.
+- test cases: linux-qa.jsonl
+  - 50 common DevOps engineer interview questions about Linux
+  - 5 categories x 10: `processes`, `filesystem`, `networking`, `systemd`, `troubleshooting`
+  - each line has `prompt`, `referenceResponse` (ground truth) and `category`
+- generator model: `deepseek.v3.2`
+- judge model: `anthropic.claude-sonnet-4-6` via the `us.` cross-region inference profile
+  - should be a **different and stronger** model than the generator, to avoid self-preference bias
+- the existing Terraform role needs no change: it already allows `bedrock:InvokeModel` on foundation models and inference profiles, and `s3` access on the project bucket.
+
+---
+
+### Variables and Dataset
+
+```sh
+export AWS_REGION=us-east-1
+export BUCKET=$(terraform -chdir=terraform/project output -raw project_bucket_name)
+export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
+
+# generator
+export MODEL_ID=deepseek.v3.2
+export MODEL_ARN=arn:aws:bedrock:$AWS_REGION::foundation-model/$MODEL_ID
+
+# judge: check that the model / profile exists
+aws bedrock list-inference-profiles --region $AWS_REGION \
+  --query "inferenceProfileSummaries[?contains(inferenceProfileId,'claude-sonnet-4-6')].inferenceProfileId" \
+  --output text
+# us.anthropic.claude-sonnet-4-6    global.anthropic.claude-sonnet-4-6
+
+export JUDGE_ID=us.anthropic.claude-sonnet-4-6
+
+# smoke test first: only the first 5 questions
+head -n 5 evaluation/model/linux-qa.jsonl > evaluation/model/linux-qa-5.jsonl
+
+# upload dataset
+aws s3 cp evaluation/model/linux-qa-5.jsonl s3://$BUCKET/evaluation/datasets/linux-qa-5.jsonl
+aws s3 cp evaluation/model/linux-qa.jsonl   s3://$BUCKET/evaluation/datasets/linux-qa.jsonl
+```
+
+---
+
+### Create Job
+
+- a judge job has more nested settings, so use a single `--cli-input-json` file.
+- `applicationType` must be `ModelEvaluation`.
+- `taskType` is `General` for a custom dataset.
+- `evaluatorModelConfig` = the judge. `inferenceConfig` = the generator.
+
+```sh
+export DATASET=linux-qa-5   # switch to linux-qa for the full 50
+export JOB_NAME=${MODEL_ID//./-}-judge-$(date +%Y%m%d-%H%M%S)
+
+cat > evaluation/model/judge-job.json <<EOF
+{
+  "jobName": "$JOB_NAME",
+  "applicationType": "ModelEvaluation",
+  "roleArn": "$ROLE_ARN",
+  "evaluationConfig": {
+    "automated": {
+      "datasetMetricConfigs": [
+        {
+          "taskType": "General",
+          "dataset": {
+            "name": "$DATASET",
+            "datasetLocation": { "s3Uri": "s3://$BUCKET/evaluation/datasets/$DATASET.jsonl" }
+          },
+          "metricNames": [
+            "Builtin.Correctness",
+            "Builtin.Completeness",
+            "Builtin.Helpfulness"
+          ]
+        }
+      ],
+      "evaluatorModelConfig": {
+        "bedrockEvaluatorModels": [
+          { "modelIdentifier": "$JUDGE_ID" }
+        ]
+      }
+    }
+  },
+  "inferenceConfig": {
+    "models": [
+      {
+        "bedrockModel": {
+          "modelIdentifier": "$MODEL_ARN",
+          "inferenceParams": "{\"inferenceConfig\":{\"maxTokens\":512,\"temperature\":0.7,\"topP\":0.9}}"
+        }
+      }
+    ]
+  },
+  "outputDataConfig": {
+    "s3Uri": "s3://$BUCKET/evaluation/judge/"
+  }
+}
+EOF
+
+export JOB_ARN=$(aws bedrock create-evaluation-job \
+  --region $AWS_REGION \
+  --cli-input-json file://evaluation/model/judge-job.json \
+  --query jobArn --output text)
+
+echo $JOB_ARN
+```
+
+- metrics used (reference-based): `Builtin.Correctness`, `Builtin.Completeness` use `referenceResponse`.
+- other available judge metrics: `Builtin.Faithfulness`, `Builtin.Coherence`, `Builtin.Relevance`, `Builtin.FollowingInstructions`, `Builtin.ProfessionalStyleAndTone`, `Builtin.Harmfulness`, `Builtin.Stereotyping`, `Builtin.Refusal`.
+
+---
+
+### List Jobs
+
+```sh
+aws bedrock list-evaluation-jobs --max-items 5 \
+  --sort-by CreationTime --sort-order Descending \
+  --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}" \
+  --output table
+
+# status of one job, with the failure reason if any
+aws bedrock get-evaluation-job --region $AWS_REGION \
+  --job-identifier $JOB_ARN \
+  --query "{status:status,fail:failureMessages}"
+```
+
+---
+
+### Check out result
+
+```sh
+aws s3 ls s3://$BUCKET/evaluation/judge/ --recursive
+aws s3 cp s3://$BUCKET/evaluation/judge/ ./eval-results/judge --recursive
+
+# per-prompt scores + judge reasoning are in the *.jsonl output files
+find ./eval-results/judge -name "*.jsonl"
+```
+
+- sanity check the judge:
+  - read ~5 judged answers and compare the score and reasoning with your own judgment.
+  - compare the scores per `category` to find the weak topics.
+- scale up: set `DATASET=linux-qa` and run **Create Job** again.
+
+---
+
+### Clear up
+
+```sh
+aws bedrock stop-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN
+aws bedrock batch-delete-evaluation-job --region $AWS_REGION --job-identifiers $JOB_ARN
+
+aws s3 rm s3://$BUCKET/evaluation/judge/ --recursive
+aws s3 rm s3://$BUCKET/evaluation/datasets/ --recursive
+rm -rf ./eval-results/judge
+```
