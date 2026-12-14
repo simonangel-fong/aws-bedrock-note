@@ -1,9 +1,9 @@
 # AWS Bedrock Notes
 
-- [Bedrock Model](./model/model.md)
-- [Bedrock Modlel Evaluation](./model/eval.md)
+- [Model](./model/model.md)
+  - [Modlel Evaluation](./evaluation/eval_model.md)
 - Bedrock Prompt managemet
 - Bedrock Monitoring
 - Bedrock Guardrail
 - Bedrock KB
-`
+  `

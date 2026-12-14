@@ -1,8 +1,8 @@
-# Bedrock Evaluation
+# Bedrock Evaluation: Model
 
 [Back](../README.md)
 
-- [Bedrock Evaluation](#bedrock-evaluation)
+- [Bedrock Evaluation: Model](#bedrock-evaluation-model)
   - [Model Evaluation](#model-evaluation)
     - [Evaluation Task Types](#evaluation-task-types)
     - [Prompt Dataset](#prompt-dataset)
@@ -83,7 +83,7 @@ export MODEL_ARN=arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1
 export JOB_NAME=nova-lite-boolq-$(date +%Y%m%d-%H%M%S)   # job names must be unique
 
 # create evaluation configuration
-cat > eval-config.json <<'EOF'
+cat > evaluation/model/eval-config.json <<'EOF'
 {
   "automated": {
     "datasetMetricConfigs": [
@@ -98,7 +98,7 @@ cat > eval-config.json <<'EOF'
 EOF
 
 # create inference configuration
-cat > inference-config.json <<EOF
+cat > evaluation/model/inference-config.json <<EOF
 {
   "models": [
     {
@@ -122,7 +122,7 @@ export JOB_ARN=$(aws bedrock create-evaluation-job  \
   --query jobArn --output text)
 
 echo $JOB_ARN
-# arn:aws:bedrock:us-east-1:<account>:evaluation-job/<id>
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/aycshlg8abus
 ```
 
 ---

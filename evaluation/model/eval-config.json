@@ -3,10 +3,8 @@
     "datasetMetricConfigs": [
       {
         "taskType": "QuestionAndAnswer",
-        "dataset": {
-          "name": "Builtin.BoolQ"
-        },
-        "metricNames": ["Builtin.Accuracy"]
+        "dataset": { "name": "Builtin.BoolQ" },
+        "metricNames": ["Builtin.Accuracy", "Builtin.Robustness"]
       }
     ]
   }
