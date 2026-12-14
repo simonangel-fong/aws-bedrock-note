@@ -1,6 +1,6 @@
 # Bedrock Evaluation: Model
 
-[Back](../README.md)
+[Back](../../README.md)
 
 - [Bedrock Evaluation: Model](#bedrock-evaluation-model)
   - [Model Evaluation](#model-evaluation)
@@ -44,11 +44,32 @@
   - built-in datasets
   - bring your own prompt datasets
 
+- example: custom prompt dataset
+
+```json
+{
+  "prompt":"The prompt you used to generate the model response",
+  "referenceResponse":"(Optional) a ground truth response",
+  "category":"(Optional) a category for the prompt",
+  "modelResponses":[
+    {
+      "response":"The response your model generated",
+      "modelIdentifier":"A string identifying your model"
+    }
+  ]
+}
+{"prompt":"The prompt you used to generate the model response","referenceResponse":"(Optional) a ground truth response","category":"(Optional) a category for the prompt","modelResponses":[{"response":"The response your model generated","modelIdentifier":"A string identifying your model"}]}
+{"prompt":"The prompt you used to generate the model response","referenceResponse":"(Optional) a ground truth response","category":"(Optional) a category for the prompt","modelResponses":[{"response":"The response your model generated","modelIdentifier":"A string identifying your model"}]}
+{"prompt":"The prompt you used to generate the model response","referenceResponse":"(Optional) a ground truth response","category":"(Optional) a category for the prompt","modelResponses":[{"response":"The response your model generated","modelIdentifier":"A string identifying your model"}]}
+{"prompt":"The prompt you used to generate the model response","referenceResponse":"(Optional) a ground truth response","category":"(Optional) a category for the prompt","modelResponses":[{"response":"The response your model generated","modelIdentifier":"A string identifying your model"}]}
+{"prompt":"The prompt you used to generate the model response","referenceResponse":"(Optional) a ground truth response","category":"(Optional) a category for the prompt","modelResponses":[{"response":"The response your model generated","modelIdentifier":"A string identifying your model"}]}
+```
+
 ---
 
 ## Lab: Automatic Model
 
-- Goal: evaluate `Amazon Nova Lite` with the **AWS CLI**, using a **built-in dataset** (`Builtin.BoolQ`, question & answer task).
+- Goal: evaluate `DeepSeek V3.2` (`deepseek.v3.2`) with the **AWS CLI**, using a **built-in dataset** (`Builtin.BoolQ`, question & answer task).
 - used s3 bucket and IAM role managed by Terraform
 
 ---
@@ -65,14 +86,13 @@ export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
 aws bedrock list-foundation-models \
   --region $AWS_REGION \
   --query "modelSummaries[].{modelId:modelId,modelArn:modelArn}" \
-  --output table | grep -i "nova-lite"
+  --output table | grep -i "deepseek"
 
-# |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0:24k                     |  amazon.nova-lite-v1:0:24k                      |
-# |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0:300k                    |  amazon.nova-lite-v1:0:300k                     |
-# |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0                         |  amazon.nova-lite-v1:0                          |
+# |  arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2                                 |  deepseek.v3.2                                  |
+# |  arn:aws:bedrock:us-east-1::foundation-model/deepseek.r1-v1:0                              |  deepseek.r1-v1:0                               |
 
-# on-demand model: use the foundation-model ARN without the :24k / :300k suffix
-export MODEL_ARN=arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0
+export MODEL_ID=deepseek.v3.2
+export MODEL_ARN=arn:aws:bedrock:$AWS_REGION::foundation-model/$MODEL_ID
 ```
 
 ---
@@ -80,7 +100,7 @@ export MODEL_ARN=arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1
 ### Create Job
 
 ```sh
-export JOB_NAME=nova-lite-boolq-$(date +%Y%m%d-%H%M%S)   # job names must be unique
+export JOB_NAME=${MODEL_ID//./-}-boolq-$(date +%Y%m%d-%H%M%S)   # job names must be unique: [a-z0-9-] only, so deepseek.v3.2 -> deepseek-v3-2
 
 # create evaluation configuration
 cat > evaluation/model/eval-config.json <<'EOF'
@@ -118,11 +138,11 @@ export JOB_ARN=$(aws bedrock create-evaluation-job  \
   --role-arn $ROLE_ARN  \
   --evaluation-config file://evaluation/model/eval-config.json       \
   --inference-config file://evaluation/model/inference-config.json   \
-  --output-data-config s3Uri=s3://$BUCKET/outputs/  \
+  --output-data-config s3Uri=s3://$BUCKET/evaluation/model  \
   --query jobArn --output text)
 
 echo $JOB_ARN
-# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/htq3mfcwej0u
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/dvg5aqjc8pwo
 ```
 
 ---
@@ -136,18 +156,19 @@ aws bedrock list-evaluation-jobs --max-items 5 \
   --query "jobSummaries[].{Name:jobName,Status:status,Model:modelIdentifiers[0],Created:creationTime}" \
   --output table
 
-# ----------------------------------------------------------------------------------
-# |                               ListEvaluationJobs                               |
-# +---------+----------------------------------------------------------------------+
-# |  Created|  2026-12-14T01:39:34.007418+00:00                                    |
-# |  Model  |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0   |
-# |  Name   |  nova-lite-boolq-20261213-200339                                     |
-# |  Status |  InProgress                                                          |
-# +---------+----------------------------------------------------------------------+
+# --------------------------------------------------------------------------
+# |                           ListEvaluationJobs                           |
+# +---------+--------------------------------------------------------------+
+# |  Created|  2026-12-14T02:35:38.060430+00:00                            |
+# |  Model  |  arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2   |
+# |  Name   |  deepseek-v3-2-boolq-20261213-212652                         |
+# |  Status |  InProgress                                                  |
+# +---------+--------------------------------------------------------------+
 
 # status of one job, with the failure reason if any
-aws bedrock get-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN \
-  --query "{status:status,fail:failureMessages}"
+aws bedrock get-evaluation-job --region $AWS_REGION   \
+--job-identifier $JOB_ARN \
+--query "{status:status,fail:failureMessages}"
 ```
 
 ---
@@ -155,10 +176,13 @@ aws bedrock get-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN \
 ### Check out result
 
 ```sh
-# results
-aws s3 ls s3://$BUCKET/outputs/ --recursive
-aws s3 cp s3://$BUCKET/outputs/ ./eval-results --recursive
+# list results
+aws s3 ls s3://$BUCKET/evaluation/model/ --recursive
+# download
+aws s3 cp s3://$BUCKET/evaluation/model/ ./eval-results --recursive
 ```
+
+![eval_model_ds](./img/eval_model_ds.png)
 
 ---
 
@@ -172,7 +196,7 @@ aws bedrock stop-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN
 aws bedrock batch-delete-evaluation-job --region $AWS_REGION --job-identifiers $JOB_ARN
 
 # remove result
-aws s3 rm s3://$BUCKET/outputs/ --recursive
+aws s3 rm s3://$BUCKET/evaluation/model/ --recursive
 ```
 
 ---
