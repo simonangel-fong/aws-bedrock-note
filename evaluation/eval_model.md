@@ -116,13 +116,13 @@ export JOB_ARN=$(aws bedrock create-evaluation-job  \
   --region $AWS_REGION  \
   --job-name $JOB_NAME  \
   --role-arn $ROLE_ARN  \
-  --evaluation-config file://eval-config.json       \
-  --inference-config file://inference-config.json   \
+  --evaluation-config file://evaluation/model/eval-config.json       \
+  --inference-config file://evaluation/model/inference-config.json   \
   --output-data-config s3Uri=s3://$BUCKET/outputs/  \
   --query jobArn --output text)
 
 echo $JOB_ARN
-# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/aycshlg8abus
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/htq3mfcwej0u
 ```
 
 ---
@@ -131,17 +131,19 @@ echo $JOB_ARN
 
 ```sh
 # list jobs
-aws bedrock list-evaluation-jobs --max-items 5  \
-  --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime,Type:jobType}" \
+aws bedrock list-evaluation-jobs --max-items 5 \
+  --sort-by CreationTime --sort-order Descending \
+  --query "jobSummaries[].{Name:jobName,Status:status,Model:modelIdentifiers[0],Created:creationTime}" \
   --output table
 
-# ----------------------------------------------------------------------------------------
-# |                                  ListEvaluationJobs                                  |
-# +-----------------------------------+-----------------------+-------------+------------+
-# |              Created              |         Name          |   Status    |   Type     |
-# +-----------------------------------+-----------------------+-------------+------------+
-# |  2026-12-14T00:02:10.052616+00:00 |  nova-lite-boolq-...  |  InProgress |  Automated |
-# +-----------------------------------+-----------------------+-------------+------------+
+# ----------------------------------------------------------------------------------
+# |                               ListEvaluationJobs                               |
+# +---------+----------------------------------------------------------------------+
+# |  Created|  2026-12-14T01:39:34.007418+00:00                                    |
+# |  Model  |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0   |
+# |  Name   |  nova-lite-boolq-20261213-200339                                     |
+# |  Status |  InProgress                                                          |
+# +---------+----------------------------------------------------------------------+
 
 # status of one job, with the failure reason if any
 aws bedrock get-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN \

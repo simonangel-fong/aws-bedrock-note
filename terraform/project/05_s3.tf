@@ -6,11 +6,13 @@
 
 
 resource "aws_s3_bucket" "project" {
-  bucket        = local.name_prefix
-  force_destroy = true # demo project: allow destroy even when the bucket has objects
+  region        = var.aws_region                           # pin explicitly: otherwise the region stays whatever state recorded
+  bucket        = "${local.name_prefix}-${var.aws_region}" # region in the name: bucket names are global
+  force_destroy = true                                     # demo project: allow destroy even when the bucket has objects
 }
 
 resource "aws_s3_bucket_ownership_controls" "project" {
+  region = var.aws_region
   bucket = aws_s3_bucket.project.id
 
   rule {
@@ -19,6 +21,7 @@ resource "aws_s3_bucket_ownership_controls" "project" {
 }
 
 resource "aws_s3_bucket_public_access_block" "project" {
+  region = var.aws_region
   bucket = aws_s3_bucket.project.id
 
   block_public_acls       = true
@@ -28,6 +31,7 @@ resource "aws_s3_bucket_public_access_block" "project" {
 }
 
 resource "aws_s3_bucket_versioning" "project" {
+  region = var.aws_region
   bucket = aws_s3_bucket.project.id
 
   versioning_configuration {
@@ -36,6 +40,7 @@ resource "aws_s3_bucket_versioning" "project" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "project" {
+  region = var.aws_region
   bucket = aws_s3_bucket.project.id
 
   rule {
