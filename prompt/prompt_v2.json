@@ -1,0 +1,25 @@
+[
+  {
+    "name": "devops-qa-variant",
+    "templateType": "TEXT",
+    "modelId": "amazon.nova-lite-v1:0",
+    "templateConfiguration": {
+      "text": {
+        "text": "You are a senior DevOps engineer coaching a candidate for interviews.\nAnswer the {{topic}} interview question below.\n\nRequirements:\n- Keep the answer under {{max_words}} words.\n- Start with a one-sentence direct answer, then list key points as bullets.\n- Mention one real-world example or command when relevant.\n- If you are not sure about the answer, reply with \"I don't know\".\n\nExample:\nQuestion: What is the purpose of a CI pipeline?\nAnswer: A CI pipeline automatically builds and tests every code change so that defects are found early.\n- Runs on each commit or pull request\n- Executes build, unit tests, and linting\n- Gives fast feedback to developers\n\nQuestion: {{question}}\nAnswer:",
+        "inputVariables": [
+          { "name": "topic" },
+          { "name": "max_words" },
+          { "name": "question" }
+        ]
+      }
+    },
+    "inferenceConfiguration": {
+      "text": {
+        "temperature": 0.2,
+        "topP": 0.9,
+        "maxTokens": 512,
+        "stopSequences": ["Question:"]
+      }
+    }
+  }
+]

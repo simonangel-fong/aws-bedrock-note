@@ -1,0 +1,20 @@
+[
+  {
+    "name": "devops-qa-variant",
+    "templateType": "TEXT",
+    "modelId": "amazon.nova-lite-v1:0",
+    "templateConfiguration": {
+      "text": {
+        "text": "Answer this {{topic}} DevOps interview question: {{question}}",
+        "inputVariables": [{ "name": "topic" }, { "name": "question" }]
+      }
+    },
+    "inferenceConfiguration": {
+      "text": {
+        "temperature": 0.7,
+        "topP": 0.9,
+        "maxTokens": 1024
+      }
+    }
+  }
+]
