@@ -1,0 +1,13 @@
+{
+  "automated": {
+    "datasetMetricConfigs": [
+      {
+        "taskType": "QuestionAndAnswer",
+        "dataset": {
+          "name": "Builtin.BoolQ"
+        },
+        "metricNames": ["Builtin.Accuracy"]
+      }
+    ]
+  }
+}

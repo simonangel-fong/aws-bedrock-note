@@ -32,17 +32,28 @@ data "aws_iam_policy_document" "bedrock_eval_job_trust_policy" {
 
 # identity policy: allow assume role
 data "aws_iam_policy_document" "bedrock_eval_job_roles_policy" {
-  # allow invoke model
+  # allow invoke model, and the extra actions in the AWS-documented service role policy
+  # https://docs.aws.amazon.com/bedrock/latest/userguide/automatic-service-roles.html
   statement {
     effect = "Allow"
     actions = [
       "bedrock:InvokeModel",
       "bedrock:InvokeModelWithResponseStream",
+      "bedrock:CreateModelInvocationJob",
+      "bedrock:StopModelInvocationJob",
+      "bedrock:GetProvisionedModelThroughput",
       "bedrock:GetInferenceProfile",
+      "bedrock:ListInferenceProfiles",
+      "bedrock:GetImportedModel",
+      "bedrock:GetPromptRouter",
     ]
     resources = [
-      "arn:aws:bedrock:*::foundation-model/deepseek.*",
-      "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:inference-profile/*.deepseek.*",
+      "arn:aws:bedrock:*::foundation-model/*",
+      "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:inference-profile/*",
+      "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:provisioned-model/*",
+      "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:imported-model/*",
+      "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:application-inference-profile/*",
+      "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:default-prompt-router/*",
     ]
   }
 

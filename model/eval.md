@@ -7,12 +7,11 @@
     - [Evaluation Task Types](#evaluation-task-types)
     - [Prompt Dataset](#prompt-dataset)
   - [Lab: Automatic Model](#lab-automatic-model)
-    - [1. Deploy the project resources (once)](#1-deploy-the-project-resources-once)
-    - [2. Variables](#2-variables)
-    - [3. Create the evaluation job](#3-create-the-evaluation-job)
-    - [4. Check status and get results](#4-check-status-and-get-results)
-    - [5. Clean up](#5-clean-up)
-    - [Notes](#notes)
+    - [Variables and Model](#variables-and-model)
+    - [Create Job](#create-job)
+    - [List Jobs](#list-jobs)
+    - [Check out result](#check-out-result)
+    - [Clear up](#clear-up)
   - [Lab: LLM as a judge](#lab-llm-as-a-judge)
 
 ---
@@ -49,48 +48,41 @@
 
 ## Lab: Automatic Model
 
-- Goal: evaluate `DeepSeek-R1` with the **AWS CLI**, using a **built-in dataset** (`Builtin.BoolQ`, question & answer task).
-- No need to upload a dataset to S3; S3 is only used for the **results**.
+- Goal: evaluate `Amazon Nova Lite` with the **AWS CLI**, using a **built-in dataset** (`Builtin.BoolQ`, question & answer task).
+- used s3 bucket and IAM role managed by Terraform
 
-- What is managed where
+---
 
-| Resource                | Managed by            | Why                                                                                 |
-| ----------------------- | --------------------- | ----------------------------------------------------------------------------------- |
-| S3 bucket (results)     | **Terraform**         | long-lived, shared by all labs (`terraform/project/05_s3.tf`)                       |
-| IAM service role (eval) | **Terraform**         | long-lived, shared; least-privilege policy (`terraform/project/06_iam_eval.tf`)     |
-| Evaluation job          | **AWS CLI** (per run) | one-shot and immutable: name must be unique, cannot be updated, costs money per run |
-
-- The job could also be written as `aws_bedrock_evaluation_job`, but then any change **replaces** (re-runs) the job and `terraform destroy` has to deal with finished jobs. Keep it in the CLI.
-
-### 1. Deploy the project resources (once)
-
-```sh
-terraform -chdir=terraform/project init -backend-config=backend.tfvars
-terraform -chdir=terraform/project apply
-```
-
-### 2. Variables
+### Variables and Model
 
 ```sh
 export AWS_REGION=us-east-1
 export BUCKET=$(terraform -chdir=terraform/project output -raw project_bucket_name)
 export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
-export MODEL_ID=us.deepseek.v3.2
+
 
 # confirm the model is available
-aws bedrock list-foundation-models --region $AWS_REGION   \
-  --by-provider deepseek  \
-  --query "modelSummaries[].[modelId,inferenceTypesSupported[0]]"   \
-  --output text
+aws bedrock list-foundation-models \
+  --region $AWS_REGION \
+  --query "modelSummaries[].{modelId:modelId,modelArn:modelArn}" \
+  --output table | grep -i "nova-lite"
+
+# |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0:24k                     |  amazon.nova-lite-v1:0:24k                      |
+# |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0:300k                    |  amazon.nova-lite-v1:0:300k                     |
+# |  arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0                         |  amazon.nova-lite-v1:0                          |
+
+# on-demand model: use the foundation-model ARN without the :24k / :300k suffix
+export MODEL_ARN=arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0
 ```
 
-### 3. Create the evaluation job
+---
 
-- `taskType`: `QuestionAndAnswer`
-- `dataset.name`: `Builtin.BoolQ` (built-in; **no** `datasetLocation`)
-- `metricNames`: `Builtin.Accuracy`
+### Create Job
 
 ```sh
+export JOB_NAME=nova-lite-boolq-$(date +%Y%m%d-%H%M%S)   # job names must be unique
+
+# create evaluation configuration
 cat > eval-config.json <<'EOF'
 {
   "automated": {
@@ -98,80 +90,91 @@ cat > eval-config.json <<'EOF'
       {
         "taskType": "QuestionAndAnswer",
         "dataset": { "name": "Builtin.BoolQ" },
-        "metricNames": ["Builtin.Accuracy"]
+        "metricNames": ["Builtin.Accuracy", "Builtin.Robustness"]
       }
     ]
   }
 }
 EOF
 
+# create inference configuration
 cat > inference-config.json <<EOF
 {
   "models": [
     {
       "bedrockModel": {
-        "modelIdentifier": "$MODEL_ID",
-        "inferenceParams": "{\"inferenceConfig\":{\"maxTokens\":512,\"temperature\":0}}"
+        "modelIdentifier": "$MODEL_ARN",
+        "inferenceParams": "{\"inferenceConfig\":{\"maxTokens\":512,\"temperature\":0.7,\"topP\":0.9}}"
       }
     }
   ]
 }
 EOF
 
-# job names must be unique: add a timestamp for re-runs
-export JOB_NAME=deepseek-r1-boolq-$(date +%Y%m%d-%H%M%S)
-
-export JOB_ARN=$(aws bedrock create-evaluation-job \
-  --job-name $JOB_NAME \
-  --role-arn $ROLE_ARN \
-  --evaluation-config file://eval-config.json \
-  --inference-config file://inference-config.json \
-  --output-data-config s3Uri=s3://$BUCKET/eval-results/ \
-  --region $AWS_REGION \
+# create eval job
+export JOB_ARN=$(aws bedrock create-evaluation-job  \
+  --region $AWS_REGION  \
+  --job-name $JOB_NAME  \
+  --role-arn $ROLE_ARN  \
+  --evaluation-config file://eval-config.json       \
+  --inference-config file://inference-config.json   \
+  --output-data-config s3Uri=s3://$BUCKET/outputs/  \
   --query jobArn --output text)
 
 echo $JOB_ARN
-# arn:aws:bedrock:us-east-1:<account>:evaluation-job/xxxxxxxx
+# arn:aws:bedrock:us-east-1:<account>:evaluation-job/<id>
 ```
 
-### 4. Check status and get results
+---
+
+### List Jobs
 
 ```sh
-aws bedrock get-evaluation-job --job-identifier $JOB_ARN --region $AWS_REGION \
-  --query "[status,failureMessages]" --output json
-# InProgress -> Completed (may take several minutes)
+# list jobs
+aws bedrock list-evaluation-jobs --max-items 5  \
+  --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime,Type:jobType}" \
+  --output table
 
-aws bedrock list-evaluation-jobs --region $AWS_REGION \
-  --query "jobSummaries[].[jobName,status]" --output table
+# ----------------------------------------------------------------------------------------
+# |                                  ListEvaluationJobs                                  |
+# +-----------------------------------+-----------------------+-------------+------------+
+# |              Created              |         Name          |   Status    |   Type     |
+# +-----------------------------------+-----------------------+-------------+------------+
+# |  2026-12-14T00:02:10.052616+00:00 |  nova-lite-boolq-...  |  InProgress |  Automated |
+# +-----------------------------------+-----------------------+-------------+------------+
 
+# status of one job, with the failure reason if any
+aws bedrock get-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN \
+  --query "{status:status,fail:failureMessages}"
+```
+
+---
+
+### Check out result
+
+```sh
 # results
-aws s3 ls s3://$BUCKET/eval-results/ --recursive
-aws s3 cp s3://$BUCKET/eval-results/ ./eval-results --recursive
+aws s3 ls s3://$BUCKET/outputs/ --recursive
+aws s3 cp s3://$BUCKET/outputs/ ./eval-results --recursive
 ```
 
-- Output: a JSONL file per model/dataset, with each prompt, model response, and the accuracy score.
+---
 
-### 5. Clean up
+### Clear up
 
 ```sh
-# only if the job is still running
-aws bedrock stop-evaluation-job --job-identifier $JOB_ARN --region $AWS_REGION
+# stop on-going job
+aws bedrock stop-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN
 
-# results only (keep the project bucket and role for the next lab)
-aws s3 rm s3://$BUCKET/eval-results/ --recursive
+# delete jobs
+aws bedrock batch-delete-evaluation-job --region $AWS_REGION --job-identifiers $JOB_ARN
 
-# everything (bucket has force_destroy = true)
-terraform -chdir=terraform/project destroy
+# remove result
+aws s3 rm s3://$BUCKET/outputs/ --recursive
 ```
-
-### Notes
-
-- Built-in dataset names: `Builtin.BoolQ`, `Builtin.NaturalQuestions`, `Builtin.TriviaQA` (Q&A); `Builtin.Gigaword` (summarization); `Builtin.Bold`, `Builtin.RealToxicityPrompts`, `Builtin.T-Rex` (generation); `Builtin.WomensEcommerceClothingReviews` (classification).
-- Metrics for automatic jobs: `Builtin.Accuracy`, `Builtin.Robustness`, `Builtin.Toxicity`.
-- Built-in datasets are **small** (about 100 prompts each), so the job stays cheap and quick.
-- The role's trust policy is limited to **evaluation jobs in this account and Region**; its permissions are limited to **DeepSeek models** and the **project bucket**. To evaluate another provider's model, extend `eval_access` in `06_iam_eval.tf`.
-- If `create-evaluation-job` rejects the model, check the supported models for model evaluation in the console (Bedrock > Evaluations) or the docs; support varies by model and region.
 
 ---
 
 ## Lab: LLM as a judge
+
+- test cases: 50 common DevOps engineer interview questions about Linux
