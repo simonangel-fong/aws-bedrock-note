@@ -1,0 +1,34 @@
+[
+  {
+    "name": "devops-chat-variant",
+    "templateType": "CHAT",
+    "modelId": "deepseek.v3.2",
+    "templateConfiguration": {
+      "chat": {
+        "system": [
+          {
+            "text": "You are a senior DevOps engineer and a friendly assistant.\nAnswer questions about {{topic}} accurately and concisely.\n\nRules:\n- Keep every answer under {{max_words}} words.\n- Start with a one-sentence direct answer, then list key points as bullets.\n- Include a real-world command or example when relevant.\n- If you are not sure, reply with \"I don't know\"."
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [{ "text": "{{question}}" }]
+          }
+        ],
+        "inputVariables": [
+          { "name": "topic" },
+          { "name": "max_words" },
+          { "name": "question" }
+        ]
+      }
+    },
+    "inferenceConfiguration": {
+      "text": {
+        "temperature": 0.2,
+        "topP": 0.9,
+        "maxTokens": 512
+      }
+    }
+  }
+]

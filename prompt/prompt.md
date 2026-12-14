@@ -18,6 +18,10 @@
     - [Create new version](#create-new-version)
     - [Clean up](#clean-up)
   - [Lab: Using a prompt within App](#lab-using-a-prompt-within-app)
+    - [Create a chat prompt](#create-a-chat-prompt)
+    - [Create a version](#create-a-version-1)
+    - [Integrate with Python app](#integrate-with-python-app)
+    - [Clean up](#clean-up-1)
 
 ---
 
@@ -272,10 +276,25 @@ aws bedrock-agent create-prompt \
     --default-variant devops-qa-variant \
     --variants file://prompt/prompt_v1.json
 
-PROMPT_ID=<id-from-output>
+#  "id": "8EGIQFGH6M",
+
+PROMPT_ID=8EGIQFGH6M
 
 # confirm
 aws bedrock-agent list-prompts --prompt-identifier $PROMPT_ID
+# {
+#     "promptSummaries": [
+#         {
+#             "name": "devops-interview-assistant",
+#             "description": "DevOps interview question-answer assistant",
+#             "id": "8EGIQFGH6M",
+#             "arn": "arn:aws:bedrock:us-east-1:099139718958:prompt/8EGIQFGH6M",
+#             "version": "DRAFT",
+#             "createdAt": "2026-12-14T17:33:35.811439+00:00",
+#             "updatedAt": "2026-12-14T17:33:35.811439+00:00"
+#         }
+#     ]
+# }
 ```
 
 ---
@@ -283,15 +302,23 @@ aws bedrock-agent list-prompts --prompt-identifier $PROMPT_ID
 ### Create a version
 
 ```sh
-PROMPT_ID=<id-from-output>
+PROMPT_ID=8EGIQFGH6M
 
 # create a version
 aws bedrock-agent create-prompt-version \
     --prompt-identifier $PROMPT_ID \
     --description "v1: baseline - simple one-line prompt"
 
+#    "version": "1",
+
 # confirm
 aws bedrock-agent get-prompt --prompt-identifier $PROMPT_ID --prompt-version 1
+# {
+#     "name": "devops-interview-assistant",
+#     "id": "8EGIQFGH6M",
+#     "arn": "arn:aws:bedrock:us-east-1:099139718958:prompt/8EGIQFGH6M:1",
+#     "version": "1",
+# }
 ```
 
 ---
@@ -363,6 +390,9 @@ aws bedrock-agent update-prompt \
     --default-variant devops-qa-variant \
     --variants file://prompt/prompt_v2.json
 
+# "id": "8EGIQFGH6M",
+# "version": "DRAFT",
+
 ```
 
 ---
@@ -375,6 +405,10 @@ aws bedrock-agent create-prompt-version \
     --prompt-identifier $PROMPT_ID \
     --description "v2: improved - role, constraints, few-shot, lower temperature"
 
+    # "id": "8EGIQFGH6M",
+    # "version": "2",
+
+
 # confirm
 aws bedrock-agent get-prompt --prompt-identifier $PROMPT_ID --prompt-version 2
 ```
@@ -386,6 +420,10 @@ aws bedrock-agent get-prompt --prompt-identifier $PROMPT_ID --prompt-version 2
 ```sh
 # delete prompt
 aws bedrock-agent delete-prompt --prompt-identifier $PROMPT_ID
+# {
+#     "id": "8EGIQFGH6M"
+# }
+
 ```
 
 ---
@@ -393,11 +431,188 @@ aws bedrock-agent delete-prompt --prompt-identifier $PROMPT_ID
 ## Lab: Using a prompt within App
 
 - a simple chatbox for DevOps question answer assistant
-  - writing in Python script
-- using converse API
-- create a prompt
-- configure:
-  - variable
-  - inference parameters
+  - written in a Python script
+- uses the Converse API
+- the prompt (managed in Bedrock Prompt Management) holds:
+  - variables: `topic`, `max_words`, `question`
+  - inference parameters: temperature, topP, maxTokens
   - system prompt
-  - model: deepseek
+  - model: DeepSeek (`deepseek.v3.2`)
+
+> When `modelId` is a prompt ARN, Converse only accepts `promptVariables`. `system`, `inferenceConfig` and `toolConfig` must NOT be sent; they come from the prompt.
+
+---
+
+### Create a chat prompt
+
+- Confirm model
+
+```sh
+export AWS_REGION=us-east-1
+
+# confirm model id (on-demand in us-east-1)
+aws bedrock list-foundation-models    \
+--region $AWS_REGION    \
+--query "modelSummaries[].[modelId,inferenceTypesSupported[0]]"   \
+--by-provider deepseek --output text
+# deepseek.v3.2   ON_DEMAND
+# deepseek.r1-v1:0        INFERENCE_PROFILE
+```
+
+---
+
+- Prompt text
+
+```txt
+You are a senior DevOps engineer and a friendly assistant.
+Answer questions about {{topic}} accurately and concisely.
+
+Rules:
+- Keep every answer under {{max_words}} words.
+- Start with a one-sentence direct answer, then list key points as bullets.
+- Include a real-world command or example when relevant.
+- If you are not sure, reply with "I don't know".
+```
+
+---
+
+- Create
+
+```sh
+# create prompt json
+cat > prompt/prompt_chat.json <<'EOF'
+[
+  {
+    "name": "devops-chat-variant",
+    "templateType": "CHAT",
+    "modelId": "deepseek.v3.2",
+    "templateConfiguration": {
+      "chat": {
+        "system": [
+          {
+            "text": "You are a senior DevOps engineer and a friendly assistant.\nAnswer questions about {{topic}} accurately and concisely.\n\nRules:\n- Keep every answer under {{max_words}} words.\n- Start with a one-sentence direct answer, then list key points as bullets.\n- Include a real-world command or example when relevant.\n- If you are not sure, reply with \"I don't know\"."
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [{ "text": "{{question}}" }]
+          }
+        ],
+        "inputVariables": [
+          { "name": "topic" },
+          { "name": "max_words" },
+          { "name": "question" }
+        ]
+      }
+    },
+    "inferenceConfiguration": {
+      "text": {
+        "temperature": 0.2,
+        "topP": 0.9,
+        "maxTokens": 512
+      }
+    }
+  }
+]
+EOF
+
+# create prompt
+aws bedrock-agent create-prompt   \
+--name devops-chat-assistant    \
+--description "DevOps chatbot prompt (deepseek)"    \
+--default-variant devops-chat-variant   \
+--variants file://prompt/prompt_chat.json
+
+    # "id": "4I5VIFR5O3",
+    # "arn": "arn:aws:bedrock:us-east-1:099139718958:prompt/4I5VIFR5O3",
+    # "version": "DRAFT",
+
+CHAT_PROMPT_ID=4I5VIFR5O3
+
+# confirm
+aws bedrock-agent list-prompts --prompt-identifier $CHAT_PROMPT_ID
+# {
+#     "promptSummaries": [
+#         {
+#             "name": "devops-chat-assistant",
+#             "description": "DevOps chatbot prompt (deepseek)",
+#             "id": "4I5VIFR5O3",
+#             "arn": "arn:aws:bedrock:us-east-1:099139718958:prompt/4I5VIFR5O3",
+#             "version": "DRAFT",
+#             "createdAt": "2026-12-14T20:46:05.297796+00:00",
+#             "updatedAt": "2026-12-14T20:46:05.297796+00:00"
+#         }
+#     ]
+# }
+```
+
+---
+
+### Create a version
+
+```sh
+# create a version
+aws bedrock-agent create-prompt-version   \
+--prompt-identifier $CHAT_PROMPT_ID   \
+--description "v1: chat template, deepseek"
+
+# {
+#     "name": "devops-chat-assistant",
+#     "description": "v1: chat template, deepseek",
+#     "defaultVariant": "devops-chat-variant",
+#     "id": "4I5VIFR5O3",
+#     "arn": "arn:aws:bedrock:us-east-1:099139718958:prompt/4I5VIFR5O3:1",
+#     "version": "1",
+# }
+
+```
+
+---
+
+### Integrate with Python app
+
+- chatbot.py
+  - the prompt ARN is passed as `modelId`; variables go in `promptVariables`
+
+```py
+"""Simple DevOps Q&A chatbox using a Bedrock managed prompt + Converse API."""
+import boto3
+
+PROMPT_ARN = os.environ["PROMPT_ARN"] # Prompt ARN with version, e.g. arn:aws:bedrock:us-east-1:<acct>:prompt/<ID>:1
+
+client = boto3.client("bedrock-runtime", region_name=REGION)
+
+def ask(question: str) -> str:
+    resp = client.converse(
+        # system prompt including inference params and model
+        modelId=PROMPT_ARN,
+
+        # inject variables
+        promptVariables={
+            "topic": {"text": TOPIC},
+            "max_words": {"text": MAX_WORDS},
+            "question": {"text": question},
+        },
+    )
+
+    parts = resp["output"]["message"]["content"]
+    return "".join(p["text"] for p in parts if "text" in p)
+```
+
+---
+
+- Run
+
+```sh
+export PROMPT_ARN=arn:aws:bedrock:us-east-1:099139718958:prompt/ZGXYPW43ZG:1
+python prompt/chatbot.py
+```
+
+---
+
+### Clean up
+
+```sh
+aws bedrock-agent delete-prompt --prompt-identifier $CHAT_PROMPT_ID
+```
