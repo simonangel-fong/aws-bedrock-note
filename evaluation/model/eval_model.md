@@ -214,8 +214,10 @@ aws s3 rm s3://$BUCKET/evaluation/model/ --recursive
   - 5 categories x 10: `processes`, `filesystem`, `networking`, `systemd`, `troubleshooting`
   - each line has `prompt`, `referenceResponse` (ground truth) and `category`
 - generator model: `deepseek.v3.2`
-- judge model: `anthropic.claude-sonnet-4-6` via the `us.` cross-region inference profile
-  - should be a **different and stronger** model than the generator, to avoid self-preference bias
+- judge model: `anthropic.claude-haiku-4-5-20251001-v1:0` via the `us.` cross-region inference profile
+  - should be a **different** model than the generator, to avoid self-preference bias
+  - `claude-sonnet-4-6` failed with `You don't have access to the specified evaluator model`: a direct `converse` call showed the IAM user lacks `aws-marketplace:Subscribe` / `ViewSubscriptions`, which Anthropic models need for the first-time subscription.
+  - always test the judge first with a direct call (see below) before creating the job.
 - the existing Terraform role needs no change: it already allows `bedrock:InvokeModel` on foundation models and inference profiles, and `s3` access on the project bucket.
 
 ---
@@ -231,20 +233,30 @@ export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
 export MODEL_ID=deepseek.v3.2
 export MODEL_ARN=arn:aws:bedrock:$AWS_REGION::foundation-model/$MODEL_ID
 
-# judge: check that the model / profile exists
+# judge: check that the profile exists
 aws bedrock list-inference-profiles --region $AWS_REGION \
-  --query "inferenceProfileSummaries[?contains(inferenceProfileId,'claude-sonnet-4-6')].inferenceProfileId" \
+  --query "inferenceProfileSummaries[?contains(inferenceProfileId,'claude-haiku-4-5')].inferenceProfileId" \
   --output text
-# us.anthropic.claude-sonnet-4-6    global.anthropic.claude-sonnet-4-6
 
-export JUDGE_ID=us.anthropic.claude-sonnet-4-6
+# global.anthropic.claude-haiku-4-5-20251001-v1:0 us.anthropic.claude-haiku-4-5-20251001-v1:0
+
+export JUDGE_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
+
+# confirm the CALLER has access to the judge (same access check the job does)
+aws bedrock-runtime converse --region $AWS_REGION --model-id $JUDGE_ID \
+  --messages '[{"role":"user","content":[{"text":"hi"}]}]' \
+  --inference-config '{"maxTokens":10}' \
+  --query 'output.message.content[0].text' --output text
 
 # smoke test first: only the first 5 questions
 head -n 5 evaluation/model/linux-qa.jsonl > evaluation/model/linux-qa-5.jsonl
 
 # upload dataset
 aws s3 cp evaluation/model/linux-qa-5.jsonl s3://$BUCKET/evaluation/datasets/linux-qa-5.jsonl
+# upload: evaluation/model/linux-qa-5.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/linux-qa-5.jsonl
+
 aws s3 cp evaluation/model/linux-qa.jsonl   s3://$BUCKET/evaluation/datasets/linux-qa.jsonl
+# upload: evaluation/model/linux-qa.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/linux-qa.jsonl
 ```
 
 ---
@@ -257,7 +269,7 @@ aws s3 cp evaluation/model/linux-qa.jsonl   s3://$BUCKET/evaluation/datasets/lin
 - `evaluatorModelConfig` = the judge. `inferenceConfig` = the generator.
 
 ```sh
-export DATASET=linux-qa-5   # switch to linux-qa for the full 50
+export DATASET=linux-qa   # switch to linux-qa for the full 50
 export JOB_NAME=${MODEL_ID//./-}-judge-$(date +%Y%m%d-%H%M%S)
 
 cat > evaluation/model/judge-job.json <<EOF
@@ -310,6 +322,7 @@ export JOB_ARN=$(aws bedrock create-evaluation-job \
   --query jobArn --output text)
 
 echo $JOB_ARN
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/9t9jvw3n7jm5
 ```
 
 - metrics used (reference-based): `Builtin.Correctness`, `Builtin.Completeness` use `referenceResponse`.
@@ -324,6 +337,14 @@ aws bedrock list-evaluation-jobs --max-items 5 \
   --sort-by CreationTime --sort-order Descending \
   --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}" \
   --output table
+
+# -------------------------------------------------------------------------------------------
+# |                                   ListEvaluationJobs                                    |
+# +-----------------------------------+---------------------------------------+-------------+
+# |              Created              |                 Name                  |   Status    |
+# +-----------------------------------+---------------------------------------+-------------+
+# |  2026-12-14T03:58:01.228855+00:00 |  deepseek-v3-2-judge-20261213-225749  |  InProgress |
+# +-----------------------------------+---------------------------------------+-------------+
 
 # status of one job, with the failure reason if any
 aws bedrock get-evaluation-job --region $AWS_REGION \
@@ -347,6 +368,8 @@ find ./eval-results/judge -name "*.jsonl"
   - read ~5 judged answers and compare the score and reasoning with your own judgment.
   - compare the scores per `category` to find the weak topics.
 - scale up: set `DATASET=linux-qa` and run **Create Job** again.
+
+![eval_model_ds_llm_judge](./img/eval_model_ds_llm_judge.png)
 
 ---
 
