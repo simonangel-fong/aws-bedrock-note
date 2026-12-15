@@ -17,3 +17,8 @@ output "eval_role_arn" {
   description = "IAM service role ARN for Bedrock evaluation jobs"
   value       = aws_iam_role.eval.arn
 }
+
+output "bedrock_invocation_log_group" {
+  description = "CloudWatch log group for Bedrock model invocation logs"
+  value       = aws_cloudwatch_log_group.bedrock_invocation.name
+}

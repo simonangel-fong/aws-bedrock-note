@@ -1,6 +1,6 @@
 # Bedrock Prompt: Optimization
 
-[Back](../README.md)
+[Back](../../README.md)
 
 - [Bedrock Prompt: Optimization](#bedrock-prompt-optimization)
   - [Prompt Optimization](#prompt-optimization)
@@ -17,6 +17,7 @@
     - [Create job](#create-job)
     - [Check job](#check-job)
     - [Read results](#read-results)
+    - [Optimized Prompt](#optimized-prompt)
     - [Clean up](#clean-up)
 
 ---
@@ -261,7 +262,7 @@ Answer:",
 ```sh
 export BUCKET=$(terraform -chdir=terraform/project output -raw project_bucket_name)
 
-aws s3 cp prompt/prompt_advpo/prompt_optimization.md s3://$BUCKET/prompt/advpo/input/devops-advpo.jsonl
+aws s3 cp prompt/prompt_advpo/lab_advpo/devops-advpo.jsonl s3://$BUCKET/prompt/advpo/input/devops-advpo.jsonl
 ```
 
 ---
@@ -270,13 +271,6 @@ aws s3 cp prompt/prompt_advpo/prompt_optimization.md s3://$BUCKET/prompt/advpo/i
 
 - the output URI must end with `/`
 - `shortenPrompt` is **not** a CLI option; it is set in the input file only
-- the command is in the `bedrock` namespace: `aws bedrock create-advanced-prompt-optimization-job`
-- if the CLI reports `Found invalid choice 'create-advanced-prompt-optimization-job'`, the **AWS CLI is too old** (the docs state no minimum version; it works on `aws-cli/2.36.14`). Upgrade, then confirm:
-
-```sh
-aws --version
-aws bedrock help | grep advanced-prompt
-```
 
 ```sh
 aws bedrock create-advanced-prompt-optimization-job   \
@@ -289,7 +283,11 @@ aws bedrock create-advanced-prompt-optimization-job   \
       "inferenceConfig": {"temperature": 0.2, "topP": 0.9, "maxTokens": 512}
   }]'
 
-export JOB_ARN=<jobArn>
+# {
+#     "jobArn": "arn:aws:bedrock:us-east-1:099139718958:advanced-prompt-optimization-job/14f1a2de7c16"
+# }
+
+export JOB_ARN=arn:aws:bedrock:us-east-1:099139718958:advanced-prompt-optimization-job/14f1a2de7c16
 export JOB_ID=${JOB_ARN##*/}
 ```
 
@@ -302,9 +300,20 @@ export JOB_ID=${JOB_ARN##*/}
 ```sh
 # list jobs
 aws bedrock list-advanced-prompt-optimization-jobs
+# {
+#     "jobSummaries": [
+#         {
+#             "jobArn": "arn:aws:bedrock:us-east-1:099139718958:advanced-prompt-optimization-job/14f1a2de7c16",
+#             "jobName": "devops-advpo-shorten",
+#             "jobStatus": "InProgress",
+#             "creationTime": "2026-12-15T00:38:47.751000+00:00",
+#             "lastModifiedTime": "2026-12-15T00:39:00.119000+00:00"
+#         }
+#     ]
+# }
 
 aws bedrock get-advanced-prompt-optimization-job --job-identifier $JOB_ARN   --query jobStatus --output text
-# InProgress -> Completed
+# Completed
 
 ```
 
@@ -313,7 +322,11 @@ aws bedrock get-advanced-prompt-optimization-job --job-identifier $JOB_ARN   --q
 ### Read results
 
 ```sh
+# get result
 aws s3 ls s3://$BUCKET/prompt/advpo/output/$JOB_ID/
+# 2026-12-14 19:52:51      64452 advanced_prompt_optimization_results.jsonl
+
+# download result
 aws s3 cp s3://$BUCKET/prompt/advpo/output/$JOB_ID/advanced_prompt_optimization_results.jsonl ./advpo-results.jsonl
 ```
 
@@ -328,9 +341,49 @@ aws s3 cp s3://$BUCKET/prompt/advpo/output/$JOB_ID/advanced_prompt_optimization_
 
 ---
 
+- in concolse
+
+![advpo01](./img/advpo01.png)
+
+![advpo02](./img/advpo02.png)
+
+![advpo03](./img/advpo03.png)
+
+![advpo04](./img/advpo04.png)
+
+![advpo05](./img/advpo05.png)
+
+---
+
+### Optimized Prompt
+
+- before:
+
+```txt
+You are a senior DevOps engineer and an experienced interview coach, and you have many years of hands-on experience with Linux, cloud and CI/CD systems. Your job is to answer the Linux question below as carefully, accurately and helpfully as you possibly can.
+```
+
+- After:
+
+```txt
+You are a senior DevOps engineer. Answer the Linux question below.
+```
+
+---
+
 ### Clean up
 
 ```sh
 aws bedrock batch-delete-advanced-prompt-optimization-job --job-identifiers $JOB_ARN
+# {
+#     "errors": [],
+#     "advancedPromptOptimizationJobs": [
+#         {
+#             "jobIdentifier": "arn:aws:bedrock:us-east-1:099139718958:advanced-prompt-optimization-job/14f1a2de7c16",
+#             "jobStatus": "Deleting"
+#         }
+#     ]
+# }
+
 aws s3 rm s3://$BUCKET/prompt/advpo/ --recursive
 ```

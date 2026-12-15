@@ -1,6 +1,6 @@
 # Bedrock Prompt Management
 
-[Back](../README.md)
+[Back](../../README.md)
 
 - [Bedrock Prompt Management](#bedrock-prompt-management)
   - [Prompt engineering](#prompt-engineering)
