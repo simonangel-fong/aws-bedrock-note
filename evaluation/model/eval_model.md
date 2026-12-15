@@ -108,7 +108,7 @@ export MODEL_ARN=arn:aws:bedrock:$AWS_REGION::foundation-model/$MODEL_ID
 export JOB_NAME=${MODEL_ID//./-}-boolq-$(date +%Y%m%d-%H%M%S)   # job names must be unique: [a-z0-9-] only, so deepseek.v3.2 -> deepseek-v3-2
 
 # create evaluation configuration
-cat > evaluation/model/eval-config.json <<'EOF'
+cat > evaluation/model/lab_automatic/eval-config.json <<'EOF'
 {
   "automated": {
     "datasetMetricConfigs": [
@@ -123,7 +123,7 @@ cat > evaluation/model/eval-config.json <<'EOF'
 EOF
 
 # create inference configuration
-cat > evaluation/model/inference-config.json <<EOF
+cat > evaluation/model/lab_automatic/eval-inference-config.json <<EOF
 {
   "models": [
     {
@@ -141,8 +141,8 @@ export JOB_ARN=$(aws bedrock create-evaluation-job  \
   --region $AWS_REGION  \
   --job-name $JOB_NAME  \
   --role-arn $ROLE_ARN  \
-  --evaluation-config file://evaluation/model/eval-config.json       \
-  --inference-config file://evaluation/model/inference-config.json   \
+  --evaluation-config file://evaluation/model/lab_automatic/eval-config.json       \
+  --inference-config file://evaluation/model/lab_automatic/eval-inference-config.json   \
   --output-data-config s3Uri=s3://$BUCKET/evaluation/model  \
   --query jobArn --output text)
 
@@ -249,14 +249,14 @@ aws bedrock-runtime converse --region $AWS_REGION --model-id $JUDGE_ID \
   --query 'output.message.content[0].text' --output text
 
 # smoke test first: only the first 5 questions
-head -n 5 evaluation/model/linux-qa.jsonl > evaluation/model/linux-qa-5.jsonl
+head -n 5 evaluation/model/linux-qa.jsonl > evaluation/model/lab_llm_as_judge/linux-qa-5.jsonl
 
 # upload dataset
-aws s3 cp evaluation/model/linux-qa-5.jsonl s3://$BUCKET/evaluation/datasets/linux-qa-5.jsonl
-# upload: evaluation/model/linux-qa-5.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/linux-qa-5.jsonl
+aws s3 cp evaluation/model/lab_llm_as_judge/linux-qa-5.jsonl s3://$BUCKET/evaluation/datasets/linux-qa-5.jsonl
+# upload: evaluation/model/lab_llm_as_judge/linux-qa-5.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/linux-qa-5.jsonl
 
-aws s3 cp evaluation/model/linux-qa.jsonl   s3://$BUCKET/evaluation/datasets/linux-qa.jsonl
-# upload: evaluation/model/linux-qa.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/linux-qa.jsonl
+aws s3 cp evaluation/model/lab_llm_as_judge/linux-qa.jsonl   s3://$BUCKET/evaluation/datasets/linux-qa.jsonl
+# upload: evaluation/model/lab_llm_as_judge/linux-qa.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/linux-qa.jsonl
 ```
 
 ---
@@ -318,7 +318,7 @@ EOF
 
 export JOB_ARN=$(aws bedrock create-evaluation-job \
   --region $AWS_REGION \
-  --cli-input-json file://evaluation/model/judge-job.json \
+  --cli-input-json file://evaluation/model/lab_llm_as_judge/judge-job.json \
   --query jobArn --output text)
 
 echo $JOB_ARN

@@ -243,7 +243,7 @@ Answer this {{topic}} DevOps interview question: {{question}}
 
 ```sh
 # create prompt json
-cat > prompt/prompt_v1.json <<'EOF'
+cat > prompt/prompt_mgmt/lab_prompt_versioning/prompt_v1.json <<'EOF'
 [
   {
     "name": "devops-qa-variant",
@@ -274,7 +274,7 @@ aws bedrock-agent create-prompt \
     --name devops-interview-assistant \
     --description "DevOps interview question-answer assistant" \
     --default-variant devops-qa-variant \
-    --variants file://prompt/prompt_v1.json
+    --variants file://prompt/prompt_mgmt/lab_prompt_versioning/prompt_v1.json
 
 #  "id": "8EGIQFGH6M",
 
@@ -355,7 +355,7 @@ Question: {{question}}\nAnswer:",
 
 ```sh
 # create new prompt json
-cat > prompt/prompt_v2.json <<'EOF'
+cat > prompt/prompt_mgmt/lab_prompt_versioning/prompt_v2.json <<'EOF'
 [
   {
     "name": "devops-qa-variant",
@@ -388,7 +388,7 @@ aws bedrock-agent update-prompt \
     --prompt-identifier $PROMPT_ID \
     --name devops-interview-assistant \
     --default-variant devops-qa-variant \
-    --variants file://prompt/prompt_v2.json
+    --variants file://prompt/prompt_mgmt/lab_prompt_versioning/prompt_v2.json
 
 # "id": "8EGIQFGH6M",
 # "version": "DRAFT",
@@ -480,7 +480,7 @@ Rules:
 
 ```sh
 # create prompt json
-cat > prompt/prompt_chat.json <<'EOF'
+cat > prompt/lab_prompt_app/prompt_chat.json <<'EOF'
 [
   {
     "name": "devops-chat-variant",
@@ -522,7 +522,7 @@ aws bedrock-agent create-prompt   \
 --name devops-chat-assistant    \
 --description "DevOps chatbot prompt (deepseek)"    \
 --default-variant devops-chat-variant   \
---variants file://prompt/prompt_chat.json
+--variants file://prompt/lab_prompt_app/prompt_chat.json
 
     # "id": "4I5VIFR5O3",
     # "arn": "arn:aws:bedrock:us-east-1:099139718958:prompt/4I5VIFR5O3",
@@ -605,9 +605,11 @@ def ask(question: str) -> str:
 - Run
 
 ```sh
-export PROMPT_ARN=arn:aws:bedrock:us-east-1:099139718958:prompt/ZGXYPW43ZG:1
-python prompt/chatbot.py
+export PROMPT_ARN=arn:aws:bedrock:us-east-1:099139718958:prompt/4I5VIFR5O3:1
+python prompt/lab_prompt_app/chatbot.py
 ```
+
+![prompt_app](./img/prompt_app.png)
 
 ---
 
