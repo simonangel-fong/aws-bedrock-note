@@ -215,7 +215,9 @@ Answer:
 
 ---
 
-- Input dataset
+- Input dataset `devops-advpo.jsonl`
+  - must be one object per line
+  - the following just for pretty-printeds
 
 ```json
 {
@@ -268,6 +270,13 @@ aws s3 cp prompt/prompt_advpo/prompt_optimization.md s3://$BUCKET/prompt/advpo/i
 
 - the output URI must end with `/`
 - `shortenPrompt` is **not** a CLI option; it is set in the input file only
+- the command is in the `bedrock` namespace: `aws bedrock create-advanced-prompt-optimization-job`
+- if the CLI reports `Found invalid choice 'create-advanced-prompt-optimization-job'`, the **AWS CLI is too old** (the docs state no minimum version; it works on `aws-cli/2.36.14`). Upgrade, then confirm:
+
+```sh
+aws --version
+aws bedrock help | grep advanced-prompt
+```
 
 ```sh
 aws bedrock create-advanced-prompt-optimization-job   \
