@@ -13,9 +13,18 @@
       - [Cross-Region Inference](#cross-region-inference)
     - [Limits \& Quotas](#limits--quotas)
     - [Optimization Strategies](#optimization-strategies)
-  - [Lab: Simple invoke with On-Demand flex capacity](#lab-simple-invoke-with-on-demand-flex-capacity)
+  - [Lab: invoke with On-Demand flex capacity](#lab-invoke-with-on-demand-flex-capacity)
     - [with cli](#with-cli)
     - [with boto3](#with-boto3)
+  - [batch inference](#batch-inference)
+  - [Lab: simple batch inference](#lab-simple-batch-inference)
+    - [Set variables](#set-variables)
+    - [Upload the input to S3](#upload-the-input-to-s3)
+    - [Create the service role](#create-the-service-role)
+    - [Create the batch job](#create-the-batch-job)
+    - [Monitor the job](#monitor-the-job)
+    - [Retrieve the output](#retrieve-the-output)
+    - [Clean up](#clean-up)
 
 ---
 
@@ -173,7 +182,7 @@
 
 ---
 
-## Lab: Simple invoke with On-Demand flex capacity
+## Lab: invoke with On-Demand flex capacity
 
 ### with cli
 
@@ -218,4 +227,161 @@ response = client.invoke_model(
 
 ```sh
 python3 model/cap_perform/lab_flex/invoke_flex.py
+
+# Certainly! Here are three key benefits of asynchronous processing:
+
+# - **Improved Responsiveness**: Asynchronous processing allows applications to continue performing other tasks while waiting for external operations (like I/O or network requests) to complete. This enhances the overall responsiveness and user experience, as the application can remain interactive even during long-running operations.
+
+# - **Increased Throughput**: By enabling multiple operations to overlap, asynchronous processing can lead to better utilization of system resources. This can result in higher throughput, as the system can handle more tasks in a given period without idling.
+
+# - **Scalability**: Asynchronous processing facilitates better scalability, especially in environments with high concurrency. It allows applications to manage a larger number of simultaneous requests efficiently, reducing the need for additional resources like threads or processes, which can be costly and complex to manage.
+
+# latency: 2.13s
+# usage: {'inputTokens': 13, 'outputTokens': 167, 'totalTokens': 180, 'cacheReadInputTokenCount': 0, 'cacheWriteInputTokenCount': 0}
 ```
+
+---
+
+## batch inference
+
+- can submit **multiple prompts** and generate responses **asynchronously**
+- upload model **inputs** to S3
+  - At least one JSONL file: `{ "recordId" : "string", "modelInput" : {JSON body} }`
+- retrieve the **output** files from S3
+  - `manifest.json.outs`: summary
+  - JSONL file: `{ "recordId" : "string", "modelInput": {JSON body}, "modelOutput": {JSON body} }`
+- recommend that you use a `virtual private cloud (VPC)`
+  - to establish a private connection: a `VPC interface endpoint` with `AWS PrivateLink`
+
+---
+
+- API:
+  - CreateModelInvocationJob
+  - GetModelInvocationJob
+  - ListModelInvocationJobs
+  - StopModelInvocationJob
+
+---
+
+## Lab: simple batch inference
+
+- Workflow: prepare JSONL -> upload to S3 -> create IAM role -> create job -> poll -> download output
+
+### Set variables
+
+```sh
+export AWS_REGION=us-east-1
+export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+export BUCKET=$(terraform -chdir=terraform/project output -raw project_bucket_name)
+export ROLE_NAME=BedrockBatchLabRole
+```
+
+---
+
+### Upload the input to S3
+
+```sh
+aws s3 mb s3://$BUCKET --region $AWS_REGION
+
+aws s3 cp model/cap_perform/lab_batch/batch-input.jsonl s3://$BUCKET/input/batch-input.jsonl
+```
+
+### Create the service role
+
+- Bedrock assumes this role to **read** the input and **write** the output in S3.
+
+```sh
+cat > model/cap_perform/lab_batch/trust-policy.json <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {"Service": "bedrock.amazonaws.com"},
+    "Action": "sts:AssumeRole",
+    "Condition": {
+      "StringEquals": {"aws:SourceAccount": "${ACCOUNT_ID}"},
+      "ArnEquals": {"aws:SourceArn": "arn:aws:bedrock:${AWS_REGION}:${ACCOUNT_ID}:model-invocation-job/*"}
+    }
+  }]
+}
+EOF
+
+cat > model/cap_perform/lab_batch//s3-policy.json <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
+    "Resource": ["arn:aws:s3:::${BUCKET}", "arn:aws:s3:::${BUCKET}/*"]
+  }]
+}
+EOF
+
+aws iam create-role \
+  --role-name $ROLE_NAME \
+  --assume-role-policy-document file://$WORKDIR/trust-policy.json
+
+aws iam put-role-policy \
+  --role-name $ROLE_NAME \
+  --policy-name BatchS3Access \
+  --policy-document file://$WORKDIR/s3-policy.json
+
+export ROLE_ARN=arn:aws:iam::${ACCOUNT_ID}:role/${ROLE_NAME}
+```
+
+### Create the batch job
+
+```sh
+aws bedrock create-model-invocation-job \
+  --region $AWS_REGION \
+  --job-name linux-qa-batch-001 \
+  --role-arn $ROLE_ARN \
+  --model-id amazon.nova-lite-v1:0 \
+  --input-data-config "s3InputDataConfig={s3Uri=s3://$BUCKET/input/batch-input.jsonl}" \
+  --output-data-config "s3OutputDataConfig={s3Uri=s3://$BUCKET/output/}"
+# {"jobArn": "arn:aws:bedrock:us-east-1:123456789012:model-invocation-job/xxxxxxxx"}
+
+export JOB_ARN=<jobArn>
+```
+
+### Monitor the job
+
+- Status: `Submitted` -> `Validating` -> `Scheduled` -> `InProgress` -> `Completed` (or `Failed` / `Stopped`)
+
+```sh
+aws bedrock get-model-invocation-job \
+  --region $AWS_REGION \
+  --job-identifier $JOB_ARN \
+  --query '{status:status,message:message}'
+
+aws bedrock list-model-invocation-jobs --region $AWS_REGION \
+  --query 'invocationJobSummaries[].{name:jobName,status:status}'
+```
+
+### Retrieve the output
+
+```sh
+aws s3 ls s3://$BUCKET/output/ --recursive
+
+JOB_ID=${JOB_ARN##*/}
+aws s3 cp s3://$BUCKET/output/$JOB_ID/ $WORKDIR/output/ --recursive
+
+# summary: counts and token totals
+cat $WORKDIR/output/manifest.json.out
+
+# output records: recordId, modelInput, modelOutput
+head -n 1 $WORKDIR/output/batch-input.jsonl.out | jq '.modelOutput.output.message.content[0].text'
+```
+
+### Clean up
+
+```sh
+aws s3 rb s3://$BUCKET --force
+aws iam delete-role-policy --role-name $ROLE_NAME --policy-name BatchS3Access
+aws iam delete-role --role-name $ROLE_NAME
+```
+
+- Notes
+  - Output order is **not guaranteed**: match results by `recordId`.
+  - Failed records contain an `error` field instead of `modelOutput`.
+  - Use `aws bedrock stop-model-invocation-job --job-identifier $JOB_ARN` to cancel.
