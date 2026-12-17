@@ -308,3 +308,5 @@ aws s3vectors delete-index --region "$AWS_REGION" --vector-bucket-name "$VECTOR_
 
 aws s3vectors delete-vector-bucket --region "$AWS_REGION" --vector-bucket-name "$VECTOR_BUCKET"
 ```
+
+---

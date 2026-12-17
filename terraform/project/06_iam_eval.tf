@@ -57,6 +57,17 @@ data "aws_iam_policy_document" "bedrock_eval_job_roles_policy" {
     ]
   }
 
+  # allow RAG evaluation jobs to query knowledge bases in this account/region
+  # https://docs.aws.amazon.com/bedrock/latest/userguide/rag-eval-service-roles.html
+  statement {
+    effect = "Allow"
+    actions = [
+      "bedrock:Retrieve",
+      "bedrock:RetrieveAndGenerate",
+    ]
+    resources = ["arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:knowledge-base/*"]
+  }
+
   # allow access bucket
   statement {
     effect = "Allow"
