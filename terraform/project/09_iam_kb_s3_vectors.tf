@@ -1,14 +1,13 @@
 # 09_iam_kb_s3_vectors.tf
 
+locals {
+  vector_bucket_name = "bedrock-note-${var.env}-vectors-${var.aws_region}"
+  vector_index_name  = "kb-runbooks"
+}
+
 # ###############################
 # IAM role: Bedrock self-managed Knowledge Bases with S3 Vectors
 # ###############################
-# The vector bucket and index are created with the AWS CLI in the lab (kb/kb_s3_vector.md).
-# Terraform only fixes the names, so the role can be scoped to them.
-locals {
-  vector_bucket_name = "${local.name_prefix}-vectors-${var.aws_region}"
-  vector_index_name  = "kb-runbooks"
-}
 
 # identity-based policy: embedding model + S3 data source (read) + S3 vector index (read/write)
 data "aws_iam_policy_document" "bedrock_s3_vectors_kb_policy" {
