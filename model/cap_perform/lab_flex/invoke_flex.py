@@ -6,21 +6,16 @@ from botocore.exceptions import ClientError
 
 client = boto3.client("bedrock-runtime", region_name="us-east-1")
 
-MODEL_ID = "amazon.nova-lite-v1:0"
+MODEL_ID = "us.amazon.nova-pro-v1:0"
 
 payload = {
-    # On-Demand Flex: lowest cost, best-effort availability
-    "service_tier": "flex",
     "messages": [
         {
             "role": "user",
-            "content": [{"text": "Explain what a webhook is in three short bullet points."}],
+            "content": [{"text": "Summarize the benefits of async processing in three bullet points."}],
         }
     ],
-    "inferenceConfig": {
-        "maxTokens": 300,
-        "temperature": 0.3,
-    },
+    "inferenceConfig": {"maxTokens": 300, "temperature": 0.5},
 }
 
 # Flex may be throttled, so retry with exponential backoff
@@ -32,13 +27,15 @@ for attempt in range(5):
             contentType="application/json",
             accept="application/json",
             body=json.dumps(payload),
+            # On-Demand Flex: a request parameter, NOT a body field
+            serviceTier="flex",
         )
         elapsed = time.time() - start
 
         body = json.loads(response["body"].read().decode("utf-8"))
         print(body["output"]["message"]["content"][0]["text"])
         print(f"\nlatency: {elapsed:.2f}s")
-        print(f"usage: {body.get('usage')}")
+        print(f"usage: {body['usage']}")
         break
     except ClientError as e:
         code = e.response["Error"]["Code"]

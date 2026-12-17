@@ -210,12 +210,9 @@ cat model/cap_perform/lab_flex/cli-response.json
 
 ```py
 response = client.invoke_model(
-    modelId=MODEL_ID,
-    contentType="application/json",
-    accept="application/json",
-    body=json.dumps({
-        "service_tier": "flex",
-    }),
+    modelId="us.amazon.nova-pro-v1:0",
+    body=json.dumps(payload),
+    serviceTier="flex",
 )
 ```
 
