@@ -10,8 +10,9 @@
     - [Parsing options](#parsing-options)
     - [Including metadata](#including-metadata)
     - [Embedding Model](#embedding-model)
+    - [Sync a data source](#sync-a-data-source)
   - [Retrieval](#retrieval)
-  - [Customizing knowledge base](#customizing-knowledge-base)
+  - [using custom vector store](#using-custom-vector-store)
 
 ---
 
@@ -232,11 +233,43 @@ description,city,price,bedrooms
 
 ---
 
+### Sync a data source
+
+- Ingest or sync data to convert the **raw data** in your data source into **vector embeddings**.
+- Each time you **add, modify, or remove files** from your data source, you **must sync** the data source so that it is **re-indexed** to the knowledge base.
+- Syncing is **incremental**, so Amazon Bedrock **only processes** added, modified, or deleted **documents since the last sync**.
+
+- Set a sync schedule for a data source
+  - **On-demand**:
+    - default
+    - only when you manually start a sync
+  - **Daily**:
+    - Content syncs **once daily** at an automatically scheduled time, which might vary.
+  - **Weekly**
+    - Content syncs **once weekly**, on a day of the week that you specify, at an automatically scheduled time.
+  - **Monthly**
+    - Content syncs **once monthly**, on a day of the month that you specify, at an automatically scheduled time. Choose a specific day from 1 to 28, or choose the end of the month.
+
+- example
+
+```json
+"syncSchedule": {
+    "weekly": {
+        "dayOfWeek": "MONDAY"
+    }
+}
+```
+
+---
+
 ## Retrieval
 
 - API
   - `Retrieve`:
     - **Retrieves the source chunks or images** from your data that are most relevant to the query and returns them in the **response as an array**.
+    - Manamanaged knowledge base:
+      - always `hybrid (keyword + semantic)`;
+      - **Reranking** is on by default
   - `RetrieveAndGenerate`
     - Joins `Retrieve` with the `InvokeModel` operation in Amazon Bedrock to retrieve the source chunks from your data that are most relevant to the query and **generate a natural language response**.
     - Includes citations to specific source chunks from the data.
@@ -248,6 +281,18 @@ description,city,price,bedrooms
 
 ---
 
-## Customizing knowledge base
+## using custom vector store
+
+- `vector store`
+  - store the vector representation of the data
+- KB supports:
+  - `OpenSearch Serverless`: support binary vector
+  - `Amazon OpenSearch Managed clusters`: support binary vector
+  - `Amazon S3 Vectors`: cost-effective vector storage
+  - `Amazon Aurora(RDS)`
+  - `Neptune Analytics graphs`
+  - `Pinecone`
+  - `Redis Enterprise Cloud`
+  - `MongoDB Atlas`
 
 ---

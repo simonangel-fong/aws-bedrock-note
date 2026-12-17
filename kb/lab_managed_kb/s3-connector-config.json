@@ -10,8 +10,8 @@
       "type": "S3",
       "version": "1",
       "connectionConfiguration": {
-        "bucketName": "${BUCKET}",
-        "bucketOwnerAccountId": "${ACCOUNT_ID}"
+        "bucketName": "aws-bedrock-note-dev-us-east-1",
+        "bucketOwnerAccountId": "099139718958"
       },
       "deletionProtectionConfiguration": {
         "enableDeletionProtection": false

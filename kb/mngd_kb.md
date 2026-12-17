@@ -9,6 +9,7 @@
     - [Create a data source](#create-a-data-source)
     - [Upload documents to data source](#upload-documents-to-data-source)
     - [Sync the data source](#sync-the-data-source)
+    - [Retrieve](#retrieve)
     - [Cleanup](#cleanup)
 
 ---
@@ -48,6 +49,7 @@ export KB_ID=$(aws bedrock-agent create-knowledge-base      \
     --output text)
 
 echo "$KB_ID"
+# UVPPLM5GU6s
 
 # creation takes about 2-5 minutes; wait for ACTIVE
 aws bedrock-agent get-knowledge-base    \
@@ -55,16 +57,16 @@ aws bedrock-agent get-knowledge-base    \
     --knowledge-base-id "$KB_ID"    \
     --query 'knowledgeBase.status'  \
     --output text
-```
 
-- The embedding model type cannot be changed after creation.
-- With `MANAGED`, do not set `embeddingModelArn` or `embeddingModelConfiguration`.
+# ACTIVE
+```
 
 ---
 
 ### Create a data source
 
 ```sh
+# data source config
 cat > kb/lab_managed_kb/s3-connector-config.json <<EOF
 {
     "type": "MANAGED_KNOWLEDGE_BASE_CONNECTOR",
@@ -89,6 +91,7 @@ cat > kb/lab_managed_kb/s3-connector-config.json <<EOF
 }
 EOF
 
+# create data source
 export DS_ID=$(aws bedrock-agent create-data-source     \
     --region "$AWS_REGION"      \
     --name "S3-connector"       \
@@ -101,6 +104,7 @@ export DS_ID=$(aws bedrock-agent create-data-source     \
     --output text)
 
 echo "$DS_ID"
+# L7SVEAERSC
 ```
 
 ---
@@ -110,9 +114,11 @@ echo "$DS_ID"
 ```sh
 # upload the shared sample runbooks (kb/sample_document) to the project bucket
 aws s3 sync kb/sample_document/ "s3://${BUCKET}/kb-docs/runbooks/"
+# upload: kb/sample_document/runbook-high-disk-usage.md to s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md
 
 # verify
 aws s3 ls "s3://${BUCKET}/kb-docs/runbooks/"
+# 2026-12-17 12:41:45       6865 runbook-high-disk-usage.md
 ```
 
 ---
@@ -127,6 +133,9 @@ export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --query 'ingestionJob.ingestionJobId'   \
     --output text)
 
+echo $JOB_ID
+# HAXR268VX9
+
 aws bedrock-agent get-ingestion-job     \
   --region "$AWS_REGION"          \
   --knowledge-base-id "$KB_ID"    \
@@ -134,9 +143,61 @@ aws bedrock-agent get-ingestion-job     \
   --ingestion-job-id "$JOB_ID"    \
   --query 'ingestionJob.{status:status,stats:statistics}'
 
+# {
+#     "status": "COMPLETE",
+#     "stats": {
+#         "numberOfDocumentsScanned": 4,
+#         "numberOfMetadataDocumentsScanned": 0,
+#         "numberOfNewDocumentsIndexed": 4,
+#         "numberOfModifiedDocumentsIndexed": 0,
+#         "numberOfMetadataDocumentsModified": 0,
+#         "numberOfDocumentsDeleted": 0,
+#         "numberOfDocumentsFailed": 0,
+#         "numberOfDocumentsSkipped": 0
+#     }
+# }
 ```
 
-- Query with the `Retrieve` API using `managedSearchConfiguration` in `retrievalConfiguration` (`vectorSearchConfiguration` applies only to custom knowledge bases).
+---
+
+### Retrieve
+
+- Standard retrieval with answer generation **Not supported** for `Managed KBs`.
+  - Use agentic retrieval with answer generation instead.
+
+```sh
+# default: hybrid search + managed reranking
+aws bedrock-agent-runtime retrieve      \
+    --region "$AWS_REGION"              \
+    --knowledge-base-id "$KB_ID"        \
+    --retrieval-query '{"text": "How do I troubleshoot high disk usage on a Linux host?"}'      \
+    --output json > kb/lab_managed_kb/output-retrieve.json
+
+# show only the score, source and a snippet of each result
+aws bedrock-agent-runtime retrieve      \
+    --region "$AWS_REGION"              \
+    --knowledge-base-id "$KB_ID"        \
+    --retrieval-query '{"text": "What should I do when the filesystem is out of inodes?"}'          \
+    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
+    --output json > kb/lab_managed_kb/output-retrieve-score.json
+```
+
+Compare with reranking disabled:
+
+```sh
+# disable reranking
+aws bedrock-agent-runtime retrieve      \
+    --region "$AWS_REGION"              \
+    --knowledge-base-id "$KB_ID"        \
+    --retrieval-query '{"text": "How do I free disk space used by Docker?"}'                        \
+    --retrieval-configuration '{"managedSearchConfiguration":{"rerankingModelType":"NONE"}}'        \
+    --query 'retrievalResults[].{score:score,text:content.text}'                                    \
+    --output json > kb/lab_managed_kb/output-retrieve-no-reranking.json
+```
+
+- Each item in `retrievalResults` has `content`, `location` (source document), `score` and `metadata`.
+- If results overflow, the response includes `nextToken`; pass it in the next request to get the next batch.
+- The `startsWith` and `stringContains` metadata filters are not supported for managed knowledge bases.
 
 ---
 
