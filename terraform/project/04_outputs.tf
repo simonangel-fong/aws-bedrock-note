@@ -38,6 +38,21 @@ output "vector_index_name" {
   value       = local.vector_index_name
 }
 
+output "aoss_kb_role_arn" {
+  description = "IAM service role ARN for Bedrock self-managed Knowledge Bases with OpenSearch Serverless"
+  value       = aws_iam_role.aoss_kb.arn
+}
+
+output "aoss_collection_name" {
+  description = "OpenSearch Serverless collection name used by the lab (created with the AWS CLI)"
+  value       = local.aoss_collection_name
+}
+
+output "aoss_index_name" {
+  description = "OpenSearch Serverless vector index name used by the lab (created with the AWS CLI)"
+  value       = local.aoss_index_name
+}
+
 output "bedrock_invocation_log_group" {
   description = "CloudWatch log group for Bedrock model invocation logs"
   value       = aws_cloudwatch_log_group.bedrock_invocation.name
