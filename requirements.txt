@@ -1,0 +1,9 @@
+boto3==1.43.69
+botocore==1.43.127
+jmespath==1.1.0
+python-dateutil==2.9.0.post0
+s3transfer==0.19.4
+six==1.17.0
+urllib3==2.8.1
+# Editable install with no version control (voting==0.1.0)
+-e c:\users\simon\onedrive\tech\github\project-eks-argocd\app
