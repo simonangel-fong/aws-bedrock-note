@@ -46,6 +46,10 @@ aws s3vectors create-vector-bucket  \
     --region "$AWS_REGION"          \
     --vector-bucket-name "$VECTOR_BUCKET"
 
+# {
+#     "vectorBucketArn": "arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1"
+# }
+
 # dimension must match the embedding model (Titan Text Embeddings V2: 1024)
 # Bedrock stores the chunk text and its metadata as non-filterable metadata
 aws s3vectors create-index          \
@@ -56,6 +60,10 @@ aws s3vectors create-index          \
     --dimension 1024                \
     --distance-metric cosine        \
     --metadata-configuration '{"nonFilterableMetadataKeys":["AMAZON_BEDROCK_TEXT","AMAZON_BEDROCK_METADATA"]}'
+
+# {
+#     "indexArn": "arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1/index/kb-runbooks"
+# }
 
 # get the ARNs
 export VECTOR_BUCKET_ARN=$(aws s3vectors get-vector-bucket  \
@@ -174,7 +182,7 @@ echo "$DS_ID"
 
 ### Upload documents to data source
 
-Reuse the shared sample runbooks in [kb/sample_document](sample_document/).
+Reuse the shared sample runbooks in `kb/sample_document/`
 
 ```sh
 aws s3 sync kb/sample_document/ "s3://${BUCKET}/kb-docs/runbooks/"
@@ -203,6 +211,20 @@ aws bedrock-agent get-ingestion-job     \
     --ingestion-job-id "$JOB_ID"    \
     --query 'ingestionJob.{status:status,stats:statistics}'
 
+# {
+#     "status": "COMPLETE",
+#     "stats": {
+#         "numberOfDocumentsScanned": 1,
+#         "numberOfMetadataDocumentsScanned": 0,
+#         "numberOfNewDocumentsIndexed": 1,
+#         "numberOfModifiedDocumentsIndexed": 0,
+#         "numberOfMetadataDocumentsModified": 0,
+#         "numberOfDocumentsDeleted": 0,
+#         "numberOfDocumentsFailed": 0,
+#         "numberOfDocumentsSkipped": 0
+#     }
+# }
+
 # confirm that vectors were written to the index
 aws s3vectors list-vectors          \
     --region "$AWS_REGION"          \
@@ -210,6 +232,12 @@ aws s3vectors list-vectors          \
     --index-name "$VECTOR_INDEX"    \
     --max-results 3                 \
     --query 'vectors[].key'
+
+# [
+#     "5862bc88-1bf9-4e6d-bf56-9d12110461f9",
+#     "09124100-6195-4370-be6a-c733acbc9eb6",
+#     "17f449d3-91d4-4147-b376-557740947576"
+# ]
 ```
 
 - If the job fails with a metadata size error, reduce `maxTokens` or avoid hierarchical chunking; each vector allows limited metadata (the chunk text is stored as metadata).
@@ -224,9 +252,10 @@ For a custom (self-managed) knowledge base, search settings go in `vectorSearchC
 aws bedrock-agent-runtime retrieve      \
     --region "$AWS_REGION"              \
     --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "How do I troubleshoot high disk usage on a Linux host?"}'  \
-    --retrieval-configuration '{"vectorSearchConfiguration":{"numberOfResults":3}}'         \
-    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'
+    --retrieval-query '{"text": "How do I troubleshoot high disk usage on a Linux host?"}'          \
+    --retrieval-configuration '{"vectorSearchConfiguration":{"numberOfResults":3}}'                 \
+    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
+    --output json > kb/lab_s3_vector/output-retrieve.json
 ```
 
 ---
@@ -250,6 +279,16 @@ aws bedrock-agent-runtime retrieve-and-generate     \
         }
     }"  \
     --query '{answer:output.text,sources:citations[].retrievedReferences[].location.s3Location.uri}'
+
+# {
+#     "answer": "When the filesystem is out of inodes, you should first identify the directories with a huge number of small files, such as session files, mail queues, or temp files. Then, you can clean up these files or move them to another filesystem to free up inodes. Additionally, you can consider extending the volume or resizing the filesystem to increase the number of available inodes. It's important to note that deleting database data files directly is not recommended, and you should contact the database owner before removing anything under the data directory.",
+#     "sources": [
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md"
+#     ]
+# }
+
 ```
 
 - The caller (not the KB service role) needs `bedrock:Retrieve`, `bedrock:RetrieveAndGenerate` and `bedrock:InvokeModel` on the generation model.

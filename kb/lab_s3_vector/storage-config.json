@@ -1,0 +1,6 @@
+{
+  "type": "S3_VECTORS",
+  "s3VectorsConfiguration": {
+    "indexArn": "arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1/index/kb-runbooks"
+  }
+}
