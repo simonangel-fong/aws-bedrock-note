@@ -9,5 +9,4 @@
 - [Guardrail](./guardrail/guardrail.md)
 
 - [Knowledge Base](./kb/kb.md)
-- [Gateway]()
-  Session management
+  - [Managed Knowledge Base](./kb/mngd_kb.md)
