@@ -109,11 +109,27 @@ aws opensearchserverless create-collection  \
     --name "$AOSS_COLLECTION"       \
     --type VECTORSEARCH
 
+# {
+#     "createCollectionDetail": {
+#         "id": "19i24ebc0l75f5dy80h3",
+#         "name": "kb-runbooks",
+#         "status": "CREATING",
+#         "type": "VECTORSEARCH",
+#         "arn": "arn:aws:aoss:us-east-1:099139718958:collection/19i24ebc0l75f5dy80h3",
+#         "kmsKeyArn": "auto",
+#         "standbyReplicas": "ENABLED",
+#         "deletionProtection": "DISABLED",
+#         "createdDate": 1797537925036,
+#         "lastModifiedDate": 1797537925036
+#     }
+# }
+
 # wait for ACTIVE (takes several minutes)
 aws opensearchserverless batch-get-collection   \
     --region "$AWS_REGION"          \
     --names "$AOSS_COLLECTION"      \
     --query 'collectionDetails[0].status' --output text
+
 # ACTIVE
 
 export COLLECTION_ID=$(aws opensearchserverless batch-get-collection    \
@@ -129,7 +145,9 @@ export COLLECTION_ENDPOINT=$(aws opensearchserverless batch-get-collection  \
     --query 'collectionDetails[0].collectionEndpoint' --output text)
 
 echo "$COLLECTION_ARN"
+# arn:aws:aoss:us-east-1:099139718958:collection/19i24ebc0l75f5dy80h3
 echo "$COLLECTION_ENDPOINT"
+# https://19i24ebc0l75f5dy80h3.us-east-1.aoss.amazonaws.com
 ```
 
 ---
@@ -138,11 +156,11 @@ echo "$COLLECTION_ENDPOINT"
 
 The index mapping must match the embedding model and the field names passed to the knowledge base.
 
-| Field              | Mapping                       | Notes                                              |
-| ------------------ | ----------------------------- | -------------------------------------------------- |
-| `embeddings`       | `knn_vector`, dimension 1024  | Titan V2 dimension; faiss/hnsw, Euclidean (`l2`)   |
-| `text`             | `text`                        | Bedrock stores the chunk text here                 |
-| `bedrock-metadata` | `text`, `index: false`        | Bedrock stores source metadata here (not searched) |
+| Field              | Mapping                      | Notes                                              |
+| ------------------ | ---------------------------- | -------------------------------------------------- |
+| `embeddings`       | `knn_vector`, dimension 1024 | Titan V2 dimension; faiss/hnsw, Euclidean (`l2`)   |
+| `text`             | `text`                       | Bedrock stores the chunk text here                 |
+| `bedrock-metadata` | `text`, `index: false`       | Bedrock stores source metadata here (not searched) |
 
 ```sh
 cat > kb/lab_opensearch_serverless/index-mapping.json <<EOF
@@ -288,6 +306,7 @@ export DS_ID=$(aws bedrock-agent create-data-source     \
     --output text)
 
 echo "$DS_ID"
+# IFUSXOZLQV
 ```
 
 ---
@@ -315,6 +334,7 @@ export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --output text)
 
 echo "$JOB_ID"
+# ASKMUMVR7G
 
 aws bedrock-agent get-ingestion-job     \
     --region "$AWS_REGION"          \
@@ -323,12 +343,29 @@ aws bedrock-agent get-ingestion-job     \
     --ingestion-job-id "$JOB_ID"    \
     --query 'ingestionJob.{status:status,stats:statistics}'
 
+# {
+#     "status": "COMPLETE",
+#     "stats": {
+#         "numberOfDocumentsScanned": 1,
+#         "numberOfMetadataDocumentsScanned": 0,
+#         "numberOfNewDocumentsIndexed": 1,
+#         "numberOfModifiedDocumentsIndexed": 0,
+#         "numberOfMetadataDocumentsModified": 0,
+#         "numberOfDocumentsDeleted": 0,
+#         "numberOfDocumentsFailed": 0,
+#         "numberOfDocumentsSkipped": 0
+#     }
+# }
+
 # confirm that documents were written to the index
 awscurl --service aoss --region "$AWS_REGION"   \
     -X POST                                     \
     -H "Content-Type: application/json"         \
     -d '{"size": 1, "_source": ["text"]}'       \
     "${COLLECTION_ENDPOINT}/${AOSS_INDEX}/_search"
+
+# {"took":77,"timed_out":false,"_shards":{"total":0,"successful":0,"skipped":0,"failed":0},"hits":{"total":{"value":7,"relation":"eq"},"max_score":1.0,"hits":[{"_index":"kb-runbooks-index","_id":"1%3A0%3ATiOmhaIBu6kBy5K7QNiw","_score":1.0,"_source":{"text":"# Runbook: High Disk Usage on Linux Hosts"}}]}}
+
 ```
 
 ---
@@ -355,7 +392,8 @@ aws bedrock-agent-runtime retrieve      \
     --knowledge-base-id "$KB_ID"        \
     --retrieval-query '{"text": "inode exhaustion df -i"}'  \
     --retrieval-configuration '{"vectorSearchConfiguration":{"numberOfResults":3,"overrideSearchType":"HYBRID"}}'   \
-    --query 'retrievalResults[].{score:score,text:content.text}'
+    --query 'retrievalResults[].{score:score,text:content.text}'        \
+    --output json > kb/lab_opensearch_serverless/output-retrieve-hybrid.json
 ```
 
 ---
@@ -377,6 +415,18 @@ aws bedrock-agent-runtime retrieve-and-generate     \
         }
     }"  \
     --query '{answer:output.text,sources:citations[].retrievedReferences[].location.s3Location.uri}'
+
+# {
+#     "answer": "When the filesystem is out of inodes, you should first identify the directories with a huge number of small files, such as session files, mail queues, or temp files. Then, you can clean up these files by compressing or removing old rotated logs, force log rotation, or truncating a large active log without breaking the writing process. If the filesystem is out of inodes due to deleted-but-open files, you can release these files by restarting the process holding the file after confirming it is safe to restart. If the filesystem is out of inodes due to package caches, you can clean them up using the package manager's own tooling. If the filesystem is out of inodes due to database growth, you can purge old binary logs or archived WAL files using the database's own tooling, not `rm`. If the filesystem is out of inodes due to data legitimately growing, you can extend the volume by creating an EBS snapshot of the volume, increasing the volume size, growing the partition and filesystem on the host.",
+#     "sources": [
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
+#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md"
+#     ]
+# }
 ```
 
 - The caller (not the KB service role) needs `bedrock:Retrieve`, `bedrock:RetrieveAndGenerate` and `bedrock:InvokeModel` on the generation model.

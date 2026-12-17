@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "index": {
+      "knn": true
+    }
+  },
+  "mappings": {
+    "properties": {
+      "embeddings": {
+        "type": "knn_vector",
+        "dimension": 1024,
+        "method": {
+          "name": "hnsw",
+          "engine": "faiss",
+          "space_type": "l2"
+        }
+      },
+      "text": {
+        "type": "text"
+      },
+      "bedrock-metadata": {
+        "type": "text",
+        "index": false
+      }
+    }
+  }
+}

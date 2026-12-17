@@ -1,0 +1,12 @@
+{
+  "type": "OPENSEARCH_SERVERLESS",
+  "opensearchServerlessConfiguration": {
+    "collectionArn": "arn:aws:aoss:us-east-1:099139718958:collection/19i24ebc0l75f5dy80h3",
+    "vectorIndexName": "kb-runbooks-index",
+    "fieldMapping": {
+      "vectorField": "embeddings",
+      "textField": "text",
+      "metadataField": "bedrock-metadata"
+    }
+  }
+}

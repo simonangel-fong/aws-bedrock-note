@@ -1,0 +1,31 @@
+[
+  {
+    "Rules": [
+      {
+        "ResourceType": "collection",
+        "Resource": ["collection/kb-runbooks"],
+        "Permission": [
+          "aoss:CreateCollectionItems",
+          "aoss:DescribeCollectionItems",
+          "aoss:UpdateCollectionItems"
+        ]
+      },
+      {
+        "ResourceType": "index",
+        "Resource": ["index/kb-runbooks/*"],
+        "Permission": [
+          "aoss:CreateIndex",
+          "aoss:DescribeIndex",
+          "aoss:UpdateIndex",
+          "aoss:DeleteIndex",
+          "aoss:ReadDocument",
+          "aoss:WriteDocument"
+        ]
+      }
+    ],
+    "Principal": [
+      "arn:aws:iam::099139718958:role/aws-bedrock-note-dev-bedrock-kb-aoss",
+      "arn:aws:iam::099139718958:user/wenhaofang"
+    ]
+  }
+]
