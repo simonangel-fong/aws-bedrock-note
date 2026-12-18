@@ -14,9 +14,9 @@
       - [Retrieve](#retrieve)
     - [Evaluation](#evaluation)
       - [Prompt Dataset](#prompt-dataset)
-    - [Create Job: Retrieve only](#create-job-retrieve-only)
-    - [List Jobs](#list-jobs)
-    - [Check out result](#check-out-result)
+      - [Create Job: Retrieve only](#create-job-retrieve-only)
+      - [List Jobs](#list-jobs)
+      - [Check out result](#check-out-result)
     - [Cleanup](#cleanup)
 
 ---
@@ -242,16 +242,21 @@ aws bedrock-agent-runtime retrieve      \
 
 ```sh
 aws s3 cp kb/eval_sample/linux-rag-qa-3.jsonl   s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa-3.jsonl
+# upload: kb/eval_sample/linux-rag-qa-3.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/rag/linux-rag-qa-3.jsonl
+
 aws s3 cp kb/eval_sample/linux-rag-qa.jsonl     s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa.jsonl
+# upload: kb/eval_sample/linux-rag-qa.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/rag/linux-rag-qa.jsonl
 ```
 
 ---
 
-### Create Job: Retrieve only
+#### Create Job: Retrieve only
 
 ```sh
 export DATASET=linux-rag-qa-3
 export JOB_NAME=managed-kb-retrieve$(date +%Y%m%d-%H%M%S)
+export JUDGE_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
+export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
 
 cat > kb/lab_managed_kb/config-eval-job.json <<EOF
 {
@@ -302,23 +307,25 @@ EOF
 
 export JOB_ARN=$(aws bedrock create-evaluation-job \
   --region $AWS_REGION \
-  --cli-input-json file://kb/lab_managed_kb/config-eval-job-smoke.json \
+  --cli-input-json file://kb/lab_managed_kb/config-eval-job.json \
   --query jobArn --output text)
 
 echo $JOB_ARN
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/z9n9zazjcggi
 ```
 
 ---
 
-### List Jobs
+#### List Jobs
 
 ```sh
+# list eval job
 aws bedrock list-evaluation-jobs --max-items 5 \
   --sort-by CreationTime --sort-order Descending \
   --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}" \
   --output table
 
-# status of one job, with the failure reason if any
+# status of one job
 aws bedrock get-evaluation-job --region $AWS_REGION \
   --job-identifier $JOB_ARN \
   --query "{status:status,fail:failureMessages}"
@@ -326,7 +333,7 @@ aws bedrock get-evaluation-job --region $AWS_REGION \
 
 ---
 
-### Check out result
+#### Check out result
 
 ```sh
 aws s3 ls s3://$BUCKET/evaluation/rag/retrieve/ --recursive
