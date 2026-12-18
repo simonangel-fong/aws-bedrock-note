@@ -5,6 +5,8 @@
 - [Bedrock Knowledge Bases](#bedrock-knowledge-bases)
   - [Query a document without creating a knowledge base](#query-a-document-without-creating-a-knowledge-base)
   - [Knowledge Bases](#knowledge-bases)
+    - [Managed Knowledge Base](#managed-knowledge-base)
+    - [Customer-managed Knowledge Base](#customer-managed-knowledge-base)
   - [Ingestion](#ingestion)
     - [Chunking strategy](#chunking-strategy)
     - [Parsing options](#parsing-options)
@@ -35,15 +37,7 @@
 
 - two types
   - `Managed Knowledge Base`
-    - Amazon Bedrock **manages the underlying data ingestion, indexing, storage, and retrieval infrastructure** so you can focus on your application and agent logic.
-    - Amazon Bedrock **manages embedding, re-ranking, and reasoning with service-managed models by default**
-    - integrates natively with `AgentCore Gateway` so any MCP-compatible agent framework can discover and invoke your Knowledge Base as a tool without custom code.
-    - connects with Amazon S3, SharePoint, Confluence, Google Drive, OneDrive, Web Crawler, along with document-level permission filtering using `Access Control Lists` (except for Web Crawler) at retrieval time.
-
-- `Customer-managed Knowledge Base`
-  - set up and manage your own RAG pipeline, including the `vector store` (such as OpenSearch Serverless, Amazon Aurora, and Amazon Neptune), and have **full control over data ingestion, parsing, indexing and storage configurations**.
-  - need to **setup and manage related infrastructure and configurations** such as parsing for multimodal data.
-  - Note that **several capabilities such as third-party connectors, document-level permissions and native AgentCore Gateway integration** are only available for `Managed Knowledge Bases`.
+  - `Customer-managed Knowledge Base`
 
 ---
 
@@ -63,6 +57,30 @@
   - refers to a **combination** of text and visual data.
   - **images** are embedded as `visual vectors`
   - **text** is embedded as `text vectors`,
+
+---
+
+### Managed Knowledge Base
+
+- `Managed Knowledge Base`
+  - Amazon Bedrock **manages the underlying data ingestion, indexing, storage, and retrieval infrastructure** so you can focus on your application and agent logic.
+  - Amazon Bedrock **manages embedding, re-ranking, and reasoning with service-managed models by default**
+
+- By default, `hybrid search` + managed `reranking`
+
+- integrates natively with `AgentCore Gateway` so any MCP-compatible agent framework can discover and invoke your Knowledge Base as a tool without custom code.
+- connects with Amazon S3, SharePoint, Confluence, Google Drive, OneDrive, Web Crawler, along with document-level permission filtering using `Access Control Lists` (except for Web Crawler) at retrieval time.
+
+---
+
+### Customer-managed Knowledge Base
+
+- `Customer-managed Knowledge Base`
+  - set up and manage your own RAG pipeline, including the `vector store` (such as OpenSearch Serverless, Amazon Aurora, and Amazon Neptune), and have **full control over data ingestion, parsing, indexing and storage configurations**.
+
+- need to **setup and manage related infrastructure and configurations** such as parsing for multimodal data.
+
+- Note that **several capabilities such as third-party connectors, document-level permissions and native AgentCore Gateway integration** are only available for `Managed Knowledge Bases`.
 
 ---
 

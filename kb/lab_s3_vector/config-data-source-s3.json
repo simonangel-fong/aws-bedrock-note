@@ -1,8 +1,21 @@
 {
-  "type": "S3",
-  "s3Configuration": {
-    "bucketArn": "arn:aws:s3:::aws-bedrock-note-dev-us-east-1",
-    "bucketOwnerAccountId": "099139718958",
-    "inclusionPrefixes": ["kb-docs/runbooks/"]
+  "type": "MANAGED_KNOWLEDGE_BASE_CONNECTOR",
+  "managedKnowledgeBaseConnectorConfiguration": {
+    "mediaExtractionConfiguration": {
+      "imageExtractionConfiguration": {
+        "imageExtractionStatus": "ENABLED"
+      }
+    },
+    "connectorParameters": {
+      "type": "S3",
+      "version": "1",
+      "connectionConfiguration": {
+        "bucketName": "aws-bedrock-note-dev-us-east-1",
+        "bucketOwnerAccountId": "099139718958"
+      },
+      "deletionProtectionConfiguration": {
+        "enableDeletionProtection": false
+      }
+    }
   }
 }

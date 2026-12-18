@@ -3,20 +3,29 @@
 [Back](../README.md)
 
 - [Bedrock Managed Knowledge Bases](#bedrock-managed-knowledge-bases)
-  - [Lab: Managed Knowledge Base with managed embedding model](#lab-managed-knowledge-base-with-managed-embedding-model)
-    - [Setup Variable](#setup-variable)
-    - [Create the knowledge base](#create-the-knowledge-base)
-    - [Create a data source](#create-a-data-source)
-    - [Upload documents to data source](#upload-documents-to-data-source)
-    - [Sync the data source](#sync-the-data-source)
-    - [Retrieve](#retrieve)
+  - [Lab: Managed Knowledge Base](#lab-managed-knowledge-base)
+    - [Create Managed Knowledge Base](#create-managed-knowledge-base)
+      - [Setup Variable](#setup-variable)
+      - [Create the knowledge base](#create-the-knowledge-base)
+      - [Create a data source](#create-a-data-source)
+      - [Upload documents to data source](#upload-documents-to-data-source)
+      - [Sync the data source](#sync-the-data-source)
+    - [Test](#test)
+      - [Retrieve](#retrieve)
+    - [Evaluation](#evaluation)
+      - [Prompt Dataset](#prompt-dataset)
+    - [Create Job: Retrieve only](#create-job-retrieve-only)
+    - [List Jobs](#list-jobs)
+    - [Check out result](#check-out-result)
     - [Cleanup](#cleanup)
 
 ---
 
-## Lab: Managed Knowledge Base with managed embedding model
+## Lab: Managed Knowledge Base
 
-### Setup Variable
+### Create Managed Knowledge Base
+
+#### Setup Variable
 
 ```sh
 export AWS_REGION=us-east-1
@@ -27,9 +36,10 @@ export KB_ROLE_ARN=$(terraform -chdir=terraform/project output -raw kb_role_arn)
 
 ---
 
-### Create the knowledge base
+#### Create the knowledge base
 
 ```sh
+# kb config
 cat > kb/lab_managed_kb/config-kb.json <<EOF
 {
     "type": "MANAGED",
@@ -39,6 +49,7 @@ cat > kb/lab_managed_kb/config-kb.json <<EOF
 }
 EOF
 
+# create kb
 export KB_ID=$(aws bedrock-agent create-knowledge-base      \
     --region "$AWS_REGION"      \
     --name "my-managed-kb"      \
@@ -49,7 +60,7 @@ export KB_ID=$(aws bedrock-agent create-knowledge-base      \
     --output text)
 
 echo "$KB_ID"
-# UVPPLM5GU6s
+# 9VFATQJ9MF
 
 # creation takes about 2-5 minutes; wait for ACTIVE
 aws bedrock-agent get-knowledge-base    \
@@ -63,7 +74,7 @@ aws bedrock-agent get-knowledge-base    \
 
 ---
 
-### Create a data source
+#### Create a data source
 
 ```sh
 # data source config
@@ -91,6 +102,7 @@ cat > kb/lab_managed_kb/config-data-source-s3.json <<EOF
 }
 EOF
 
+# ingestion config
 cat > kb/lab_managed_kb/config-ingestion.json <<EOF
 {
     "parsingConfiguration": {
@@ -106,21 +118,21 @@ export DS_ID=$(aws bedrock-agent create-data-source     \
     --description "S3 data source connector for Amazon Bedrock to use content in S3"        \
     --knowledge-base-id "$KB_ID"    \
     --data-source-configuration file://kb/lab_managed_kb/config-data-source-s3.json         \
-    --data-deletion-policy "DELETE"     \
     --vector-ingestion-configuration file://kb/lab_managed_kb/config-ingestion.json         \
+    --data-deletion-policy "DELETE"     \
     --query 'dataSource.dataSourceId'   \
     --output text)
 
 echo "$DS_ID"
-# L7SVEAERSC
+# L03F8JPHMN
 ```
 
 ---
 
-### Upload documents to data source
+#### Upload documents to data source
 
 ```sh
-# upload the shared sample runbooks (kb/sample_document) to the project bucket
+# upload the shared sample runbooks
 aws s3 sync kb/sample_document/ "s3://${BUCKET}/kb-docs/runbooks/"
 # upload: kb/sample_document/runbook-high-disk-usage.md to s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md
 
@@ -131,9 +143,10 @@ aws s3 ls "s3://${BUCKET}/kb-docs/runbooks/"
 
 ---
 
-### Sync the data source
+#### Sync the data source
 
 ```sh
+# ingestion
 export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --region "$AWS_REGION"          \
     --knowledge-base-id "$KB_ID"    \
@@ -142,8 +155,9 @@ export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --output text)
 
 echo $JOB_ID
-# HAXR268VX9
+# 2U02UDRLDW
 
+# get ingestion job status
 aws bedrock-agent get-ingestion-job     \
   --region "$AWS_REGION"          \
   --knowledge-base-id "$KB_ID"    \
@@ -168,24 +182,24 @@ aws bedrock-agent get-ingestion-job     \
 
 ---
 
-### Retrieve
+### Test
 
-- Standard retrieval with answer generation **Not supported** for `Managed KBs`.
-  - Use agentic retrieval with answer generation instead.
+#### Retrieve
 
 ```sh
-# default: hybrid search + managed reranking
-aws bedrock-agent-runtime retrieve      \
-    --region "$AWS_REGION"              \
-    --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "How do I troubleshoot high disk usage on a Linux host?"}'      \
+export PROMPT="What should I do when the filesystem is out of inodes?"
+
+aws bedrock-agent-runtime retrieve \
+    --region "$AWS_REGION" \
+    --knowledge-base-id "$KB_ID" \
+    --retrieval-query "{\"text\": \"$PROMPT\"}" \
     --output json > kb/lab_managed_kb/output-retrieve.json
 
 # show only the score, source and a snippet of each result
 aws bedrock-agent-runtime retrieve      \
     --region "$AWS_REGION"              \
     --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "What should I do when the filesystem is out of inodes?"}'          \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
     --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
     --output json > kb/lab_managed_kb/output-retrieve-score.json
 ```
@@ -197,22 +211,146 @@ Compare with reranking disabled:
 aws bedrock-agent-runtime retrieve      \
     --region "$AWS_REGION"              \
     --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "How do I free disk space used by Docker?"}'                        \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
     --retrieval-configuration '{"managedSearchConfiguration":{"rerankingModelType":"NONE"}}'        \
     --query 'retrievalResults[].{score:score,text:content.text}'                                    \
     --output json > kb/lab_managed_kb/output-retrieve-no-reranking.json
 ```
 
-- Each item in `retrievalResults` has `content`, `location` (source document), `score` and `metadata`.
-- If results overflow, the response includes `nextToken`; pass it in the next request to get the next batch.
-- The `startsWith` and `stringContains` metadata filters are not supported for managed knowledge bases.
+---
+
+### Evaluation
+
+#### Prompt Dataset
+
+- `.jsonl` example:
+
+```json
+{
+  "conversationTurns": [
+    {
+      "prompt": { "content": [{ "text": "<user query>" }] },
+      "referenceResponses": [
+        { "content": [{ "text": "<ground-truth answer>" }] }
+      ]
+    }
+  ]
+}
+```
+
+- upload sample prompt dataset
+
+```sh
+aws s3 cp kb/eval_sample/linux-rag-qa-3.jsonl   s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa-3.jsonl
+aws s3 cp kb/eval_sample/linux-rag-qa.jsonl     s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa.jsonl
+```
+
+---
+
+### Create Job: Retrieve only
+
+```sh
+export DATASET=linux-rag-qa-3
+export JOB_NAME=managed-kb-retrieve$(date +%Y%m%d-%H%M%S)
+
+cat > kb/lab_managed_kb/config-eval-job.json <<EOF
+{
+  "jobName": "$JOB_NAME",
+  "applicationType": "RagEvaluation",
+  "roleArn": "$ROLE_ARN",
+  "evaluationConfig": {
+    "automated": {
+      "datasetMetricConfigs": [
+        {
+          "taskType": "General",
+          "dataset": {
+            "name": "$DATASET",
+            "datasetLocation": { "s3Uri": "s3://$BUCKET/evaluation/datasets/rag/$DATASET.jsonl" }
+          },
+          "metricNames": [
+            "Builtin.ContextRelevance",
+            "Builtin.ContextCoverage"
+          ]
+        }
+      ],
+      "evaluatorModelConfig": {
+        "bedrockEvaluatorModels": [
+          { "modelIdentifier": "$JUDGE_ID" }
+        ]
+      }
+    }
+  },
+  "inferenceConfig": {
+    "ragConfigs": [
+      {
+        "knowledgeBaseConfig": {
+          "retrieveConfig": {
+            "knowledgeBaseId": "$KB_ID",
+            "knowledgeBaseRetrievalConfiguration": {
+              "vectorSearchConfiguration": { "numberOfResults": 3 }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "outputDataConfig": {
+    "s3Uri": "s3://$BUCKET/evaluation/rag/retrieve/"
+  }
+}
+EOF
+
+export JOB_ARN=$(aws bedrock create-evaluation-job \
+  --region $AWS_REGION \
+  --cli-input-json file://kb/lab_managed_kb/config-eval-job-smoke.json \
+  --query jobArn --output text)
+
+echo $JOB_ARN
+```
+
+---
+
+### List Jobs
+
+```sh
+aws bedrock list-evaluation-jobs --max-items 5 \
+  --sort-by CreationTime --sort-order Descending \
+  --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}" \
+  --output table
+
+# status of one job, with the failure reason if any
+aws bedrock get-evaluation-job --region $AWS_REGION \
+  --job-identifier $JOB_ARN \
+  --query "{status:status,fail:failureMessages}"
+```
+
+---
+
+### Check out result
+
+```sh
+aws s3 ls s3://$BUCKET/evaluation/rag/retrieve/ --recursive
+aws s3 cp s3://$BUCKET/evaluation/rag/retrieve/ ./kb/lab_managed_kb/ --recursive
+
+# per-prompt scores + judge reasoning are in the *.jsonl output files
+find ./kb/lab_managed_kb/ -name "*.jsonl"
+```
 
 ---
 
 ### Cleanup
 
 ```sh
-aws bedrock-agent delete-data-source --region "$AWS_REGION" --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID"
+# knowledge base
+aws bedrock-agent delete-data-source --region $AWS_REGION --knowledge-base-id $KB_ID --data-source-id $DS_ID
+aws bedrock-agent delete-knowledge-base --region $AWS_REGION --knowledge-base-id $KB_ID
 
-aws bedrock-agent delete-knowledge-base --region "$AWS_REGION" --knowledge-base-id "$KB_ID"
+aws bedrock stop-evaluation-job --region $AWS_REGION --job-identifier $JOB_ARN
+aws bedrock batch-delete-evaluation-job --region $AWS_REGION --job-identifiers $JOB_ARN
+
+aws s3 rm s3://$BUCKET/evaluation/rag/ --recursive
+aws s3 rm s3://$BUCKET/evaluation/datasets/rag/ --recursive
+rm -rf ./eval-results/rag
+
+
 ```
