@@ -12,4 +12,6 @@
   - [Managed Knowledge Base](./kb/mngd_kb.md)
   - [Vector Storage - S3 vector](./kb/kb_s3_vector.md)
   - [Vector Storage - OpenSearch Serverless](./kb/kb_opensearch_serverless.md)
-  - [RAG evaluation](./kb/eval.md)
+  - [RAG evaluation](./evaluation/rag/rag.md)
+
+- lambda

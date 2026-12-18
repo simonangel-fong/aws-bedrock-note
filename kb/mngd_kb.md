@@ -30,7 +30,7 @@ export KB_ROLE_ARN=$(terraform -chdir=terraform/project output -raw kb_role_arn)
 ### Create the knowledge base
 
 ```sh
-cat > kb/lab_managed_kb/kb-config.json <<EOF
+cat > kb/lab_managed_kb/config-kb.json <<EOF
 {
     "type": "MANAGED",
     "managedKnowledgeBaseConfiguration": {
@@ -42,10 +42,10 @@ EOF
 export KB_ID=$(aws bedrock-agent create-knowledge-base      \
     --region "$AWS_REGION"      \
     --name "my-managed-kb"      \
-    --role-arn "$KB_ROLE_ARN"   \
     --description "My managed knowledge base"   \
-    --knowledge-base-configuration file://kb/lab_managed_kb/kb-config.json      \
+    --knowledge-base-configuration file://kb/lab_managed_kb/config-kb.json      \
     --query 'knowledgeBase.knowledgeBaseId'     \
+    --role-arn "$KB_ROLE_ARN"                   \
     --output text)
 
 echo "$KB_ID"
@@ -67,7 +67,7 @@ aws bedrock-agent get-knowledge-base    \
 
 ```sh
 # data source config
-cat > kb/lab_managed_kb/s3-connector-config.json <<EOF
+cat > kb/lab_managed_kb/config-data-source-s3.json <<EOF
 {
     "type": "MANAGED_KNOWLEDGE_BASE_CONNECTOR",
     "managedKnowledgeBaseConnectorConfiguration": {
@@ -91,15 +91,23 @@ cat > kb/lab_managed_kb/s3-connector-config.json <<EOF
 }
 EOF
 
+cat > kb/lab_managed_kb/config-ingestion.json <<EOF
+{
+    "parsingConfiguration": {
+        "parsingStrategy": "SMART_PARSING"
+    }
+}
+EOF
+
 # create data source
 export DS_ID=$(aws bedrock-agent create-data-source     \
     --region "$AWS_REGION"      \
     --name "S3-connector"       \
-    --description "S3 data source connector for Amazon Bedrock to use content in S3"    \
+    --description "S3 data source connector for Amazon Bedrock to use content in S3"        \
     --knowledge-base-id "$KB_ID"    \
-    --data-source-configuration file://kb/lab_managed_kb/s3-connector-config.json       \
+    --data-source-configuration file://kb/lab_managed_kb/config-data-source-s3.json         \
     --data-deletion-policy "DELETE"     \
-    --vector-ingestion-configuration '{"parsingConfiguration":{"parsingStrategy":"SMART_PARSING"}}'     \
+    --vector-ingestion-configuration file://kb/lab_managed_kb/config-ingestion.json         \
     --query 'dataSource.dataSourceId'   \
     --output text)
 

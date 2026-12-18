@@ -90,7 +90,7 @@ echo "$VECTOR_INDEX_ARN"
 ```sh
 mkdir -p kb/lab_s3_vector
 
-cat > kb/lab_s3_vector/kb-config.json <<EOF
+cat > kb/lab_s3_vector/config-kb.json <<EOF
 {
     "type": "VECTOR",
     "vectorKnowledgeBaseConfiguration": {
@@ -105,7 +105,7 @@ cat > kb/lab_s3_vector/kb-config.json <<EOF
 }
 EOF
 
-cat > kb/lab_s3_vector/storage-config.json <<EOF
+cat > kb/lab_s3_vector/config-storage.json <<EOF
 {
     "type": "S3_VECTORS",
     "s3VectorsConfiguration": {
@@ -141,7 +141,7 @@ aws bedrock-agent get-knowledge-base    \
 ### Create a data source
 
 ```sh
-cat > kb/lab_s3_vector/s3-data-source-config.json <<EOF
+cat > kb/lab_s3_vector/config-data-source-s3.json <<EOF
 {
     "type": "S3",
     "s3Configuration": {
@@ -153,7 +153,7 @@ cat > kb/lab_s3_vector/s3-data-source-config.json <<EOF
 EOF
 
 # chunking cannot be changed after the data source is created
-cat > kb/lab_s3_vector/ingestion-config.json <<EOF
+cat > kb/lab_s3_vector/config-ingestion.json <<EOF
 {
     "chunkingConfiguration": {
         "chunkingStrategy": "FIXED_SIZE",
