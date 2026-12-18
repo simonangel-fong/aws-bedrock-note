@@ -7,6 +7,7 @@
     - [Variables](#variables)
     - [Create the knowledge base](#create-the-knowledge-base)
     - [Prompt dataset](#prompt-dataset)
+    - [Call Retrieve and build the dataset](#call-retrieve-and-build-the-dataset)
     - [Create Job: Retrieve only](#create-job-retrieve-only)
     - [List Jobs](#list-jobs)
     - [Check out result](#check-out-result)
@@ -17,18 +18,24 @@
 ## Lab: RAG Evaluation
 
 - Goal: evaluate the **retrieval** step of a knowledge base with a **judge model**, using the **AWS CLI** and a **custom prompt dataset**.
-- Job type: **retrieve only** (`applicationType` = `RagEvaluation`). Bedrock calls `Retrieve` on the KB for each prompt, and the judge scores the retrieved passages. No answer is generated.
+- Job type: **retrieve only** (`applicationType` = `RagEvaluation`). The judge scores the passages retrieved for each prompt. No answer is generated.
   - `Builtin.ContextRelevance`: are the retrieved passages relevant to the question?
   - `Builtin.ContextCoverage`: do the retrieved passages cover the ground truth in `referenceResponses`?
+- Approach: **bring your own inference responses (BYOIR)**. We call `Retrieve` ourselves (with the managed search defaults) and put the passages in the dataset, so the job never calls the KB.
 - Knowledge base: a simple **managed** knowledge base (see [mngd_kb.md](../../kb/mngd_kb.md)); the KB itself is not the focus.
 - Test cases: [linux-rag-qa.jsonl](./lab_rag/linux-rag-qa.jsonl)
   - 15 questions that can be answered from the shared runbook `kb/sample_document/runbook-high-disk-usage.md`
   - each line has the `prompt` and the ground truth `referenceResponses`
   - format differs from the model-evaluation dataset (`linux-qa.jsonl`): RAG jobs use `conversationTurns`
 - Judge model: `us.anthropic.claude-haiku-4-5-20251001-v1:0` via the `us.` cross-region inference profile.
-- The eval role (`06_iam_eval.tf`) needs `bedrock:Retrieve` on the knowledge base; run `terraform apply` first.
+- In BYOIR mode the job reads only the dataset from S3, so the eval role needs no knowledge-base permissions. The caller (you) needs `bedrock:Retrieve`.
 
-> **Not verified on a managed KB.** The AWS evaluation pages do not say whether managed knowledge bases are supported. A retrieve-and-generate job against a managed KB failed with `This operation is not supported for managed knowledge bases`, which fits the documented limit that [RetrieveAndGenerate](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_RetrieveAndGenerate.html) cannot be used with managed KBs. This lab only uses `Retrieve`, which managed KBs support. The evaluation job config only accepts `vectorSearchConfiguration` for retrieval (no managed search option), so check the job result before trusting the scores.
+> **Why BYOIR for a managed KB.** Letting the job call the KB does not work with a managed KB:
+>
+> - a retrieve-and-generate job fails with `This operation is not supported for managed knowledge bases` (the [RetrieveAndGenerate](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_RetrieveAndGenerate.html) API cannot be used with managed KBs).
+> - a retrieve-only job fails at run time with `Incompatible configuration: vectorSearchConfiguration is not supported for managed knowledge bases. Use managedSearchConfiguration instead.` But the evaluation job config (AWS CLI 2.36.14) has no `managedSearchConfiguration`: `vectorSearchConfiguration` is the only, and a required, retrieval setting. The job is accepted and then fails, so there is no valid config to pass.
+>
+> Calling `Retrieve` outside the job avoids both.
 
 ---
 
@@ -144,14 +151,33 @@ RAG evaluation datasets are JSON Lines (`.jsonl`, up to 1000 prompts). Each line
 - `prompt`: the question sent to the knowledge base.
 - `referenceResponses`: the ground truth answer. Required by `ContextCoverage`.
 - a retrieve-only job allows **one turn** per conversation.
+- BYOIR adds an `output` block to each line with the retrieved passages (built in the next step).
+
+---
+
+### Call Retrieve and build the dataset
+
+[build_byoir_dataset.py](./lab_rag/build_byoir_dataset.py) calls `Retrieve` on the managed KB for each prompt and writes the passages into a BYOIR dataset:
+
+```json
+{"conversationTurns":[{"prompt":{...},"referenceResponses":[{...}],"output":{"knowledgeBaseIdentifier":"managed-kb","retrievedResults":{"retrievalResults":[{"name":"passage-1","content":{"text":"..."}}]}}}]}
+```
 
 ```sh
 # smoke test first: only the first 3 questions
 head -n 3 evaluation/rag/lab_rag/linux-rag-qa.jsonl > evaluation/rag/lab_rag/linux-rag-qa-3.jsonl
 
-aws s3 cp evaluation/rag/lab_rag/linux-rag-qa-3.jsonl s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa-3.jsonl
-aws s3 cp evaluation/rag/lab_rag/linux-rag-qa.jsonl   s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa.jsonl
+# needs boto3 (pip install boto3)
+python3 evaluation/rag/lab_rag/build_byoir_dataset.py $KB_ID     evaluation/rag/lab_rag/linux-rag-qa-3.jsonl evaluation/rag/lab_rag/linux-rag-qa-3-byoir.jsonl managed-kb 3
+
+python3 evaluation/rag/lab_rag/build_byoir_dataset.py $KB_ID     evaluation/rag/lab_rag/linux-rag-qa.jsonl evaluation/rag/lab_rag/linux-rag-qa-byoir.jsonl managed-kb 3
+
+aws s3 cp evaluation/rag/lab_rag/linux-rag-qa-3-byoir.jsonl s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa-3-byoir.jsonl
+aws s3 cp evaluation/rag/lab_rag/linux-rag-qa-byoir.jsonl   s3://$BUCKET/evaluation/datasets/rag/linux-rag-qa-byoir.jsonl
 ```
+
+- `managed-kb` is the RAG source name; it must match `ragSourceIdentifier` in the job below.
+- `Retrieve` runs with the managed defaults (hybrid search, managed reranking); the last argument is how many passages per question are kept and scored.
 
 ---
 
@@ -159,17 +185,16 @@ aws s3 cp evaluation/rag/lab_rag/linux-rag-qa.jsonl   s3://$BUCKET/evaluation/da
 
 - `applicationType` must be `RagEvaluation`, `taskType` is `General`.
 - `evaluatorModelConfig` = the judge.
-- `inferenceConfig.ragConfigs[].knowledgeBaseConfig.retrieveConfig` = the KB to call `Retrieve` on.
-- `numberOfResults` is how many passages are retrieved and scored per question.
+- `inferenceConfig.ragConfigs[].precomputedRagSourceConfig.retrieveSourceConfig` = use the passages in the dataset. `ragSourceIdentifier` must equal `knowledgeBaseIdentifier` in the dataset.
 
 ```sh
 # the heredoc expands shell variables; an unset one becomes an empty string in the JSON
 # (ParamValidation: "Invalid length ... value: 0"), so check first
-for v in ROLE_ARN BUCKET KB_ID JUDGE_ID; do
+for v in ROLE_ARN BUCKET JUDGE_ID; do
   [ -n "${!v}" ] || echo "MISSING: $v"
 done
 
-export DATASET=linux-rag-qa-3   # switch to linux-rag-qa for the full 15
+export DATASET=linux-rag-qa-3-byoir   # switch to linux-rag-qa-byoir for the full 15
 export JOB_NAME=rag-retrieve-$(date +%Y%m%d-%H%M%S)
 
 cat > evaluation/rag/lab_rag/rag-retrieve-job.json <<EOF
@@ -202,13 +227,8 @@ cat > evaluation/rag/lab_rag/rag-retrieve-job.json <<EOF
   "inferenceConfig": {
     "ragConfigs": [
       {
-        "knowledgeBaseConfig": {
-          "retrieveConfig": {
-            "knowledgeBaseId": "$KB_ID",
-            "knowledgeBaseRetrievalConfiguration": {
-              "vectorSearchConfiguration": { "numberOfResults": 3 }
-            }
-          }
+        "precomputedRagSourceConfig": {
+          "retrieveSourceConfig": { "ragSourceIdentifier": "managed-kb" }
         }
       }
     ]
@@ -219,10 +239,7 @@ cat > evaluation/rag/lab_rag/rag-retrieve-job.json <<EOF
 }
 EOF
 
-export JOB_ARN=$(aws bedrock create-evaluation-job \
-  --region $AWS_REGION \
-  --cli-input-json file://evaluation/rag/lab_rag/rag-retrieve-job.json \
-  --query jobArn --output text)
+export JOB_ARN=$(aws bedrock create-evaluation-job   --region $AWS_REGION   --cli-input-json file://evaluation/rag/lab_rag/rag-retrieve-job.json   --query jobArn --output text)
 
 echo $JOB_ARN
 ```
@@ -257,7 +274,7 @@ find ./eval-results/rag -name "*.jsonl"
 
 - sanity check the judge: read ~3 results and compare the score and reasoning with the retrieved passages.
 - low `ContextRelevance` / `ContextCoverage` means a retrieval problem (document content, chunking, number of results).
-- scale up: set `DATASET=linux-rag-qa` and run **Create Job** again.
+- scale up: set `DATASET=linux-rag-qa-byoir` and run **Create Job** again.
 
 ---
 

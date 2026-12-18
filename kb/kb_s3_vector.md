@@ -4,44 +4,44 @@
 
 - [Bedrock Self-managed Knowledge Bases - S3 Vectors](#bedrock-self-managed-knowledge-bases---s3-vectors)
   - [Lab: Self-managed Knowledge Bases with S3 Vectors](#lab-self-managed-knowledge-bases-with-s3-vectors)
-    - [Setup Variable](#setup-variable)
-    - [Create S3 vector bucket and index](#create-s3-vector-bucket-and-index)
-    - [Create knowledge base for S3 vector bucket](#create-knowledge-base-for-s3-vector-bucket)
-    - [Create a data source](#create-a-data-source)
-    - [Upload documents to data source](#upload-documents-to-data-source)
-    - [Sync the data source](#sync-the-data-source)
-    - [Retrieve](#retrieve)
-    - [Retrieve and generate](#retrieve-and-generate)
+    - [Create S3 Vectors](#create-s3-vectors)
+      - [Create S3 vector bucket and index](#create-s3-vector-bucket-and-index)
+      - [Create knowledge base](#create-knowledge-base)
+      - [Create a data source](#create-a-data-source)
+      - [Upload documents to data source](#upload-documents-to-data-source)
+      - [Sync the data source](#sync-the-data-source)
+    - [Test](#test)
+      - [Retrieve](#retrieve)
+      - [Retrieve and generate](#retrieve-and-generate)
+    - [Evaluation](#evaluation)
+      - [Prompt Dataset](#prompt-dataset)
+      - [Create Job: Retrieve only](#create-job-retrieve-only)
+      - [List Jobs](#list-jobs)
+      - [Check out result](#check-out-result)
     - [Cleanup](#cleanup)
 
 ---
 
 ## Lab: Self-managed Knowledge Bases with S3 Vectors
 
-In a self-managed knowledge base you choose the embedding model and the vector store. Here the embedding model is Amazon Titan Text Embeddings V2 and the vector store is Amazon S3 Vectors.
+### Create S3 Vectors
 
-- The service role (`s3_vectors_kb`) and the vector bucket/index names come from Terraform (`terraform/project/09_iam_kb_s3_vectors.tf`).
-- The vector bucket and index are created with the AWS CLI below.
-- The index dimension must match the embedding model dimension (1024 for Titan V2 here).
-- S3 Vectors supports float32 embeddings only (no binary).
-
-### Setup Variable
+- Setup Variable
 
 ```sh
 export AWS_REGION=us-east-1
 export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-export BUCKET=$(terraform -chdir=terraform/project output -raw project_bucket_name)
-export KB_ROLE_ARN=$(terraform -chdir=terraform/project output -raw s3_vectors_kb_role_arn)
 export VECTOR_BUCKET=$(terraform -chdir=terraform/project output -raw vector_bucket_name)
 export VECTOR_INDEX=$(terraform -chdir=terraform/project output -raw vector_index_name)
-export EMBED_MODEL_ARN="arn:aws:bedrock:${AWS_REGION}::foundation-model/amazon.titan-embed-text-v2:0"
+
 ```
 
 ---
 
-### Create S3 vector bucket and index
+#### Create S3 vector bucket and index
 
 ```sh
+# create S3 vector bucket
 aws s3vectors create-vector-bucket  \
     --region "$AWS_REGION"          \
     --vector-bucket-name "$VECTOR_BUCKET"
@@ -50,12 +50,22 @@ aws s3vectors create-vector-bucket  \
 #     "vectorBucketArn": "arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1"
 # }
 
-# dimension must match the embedding model (Titan Text Embeddings V2: 1024)
-# Bedrock stores the chunk text and its metadata as non-filterable metadata
-aws s3vectors create-index          \
+# get the ARNs
+export VECTOR_BUCKET_ARN=$(aws s3vectors get-vector-bucket  \
     --region "$AWS_REGION"          \
     --vector-bucket-name "$VECTOR_BUCKET"   \
+    --query 'vectorBucket.vectorBucketArn' --output text)
+
+# confirm vector bucket
+echo "$VECTOR_BUCKET_ARN"
+# arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1
+
+
+# create vector indexes: dimension = 1024(Titan Text Embeddings)
+aws s3vectors create-index          \
+    --region "$AWS_REGION"          \
     --index-name "$VECTOR_INDEX"    \
+    --vector-bucket-name "$VECTOR_BUCKET"   \
     --data-type float32             \
     --dimension 1024                \
     --distance-metric cosine        \
@@ -65,31 +75,27 @@ aws s3vectors create-index          \
 #     "indexArn": "arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1/index/kb-runbooks"
 # }
 
-# get the ARNs
-export VECTOR_BUCKET_ARN=$(aws s3vectors get-vector-bucket  \
-    --region "$AWS_REGION"          \
-    --vector-bucket-name "$VECTOR_BUCKET"   \
-    --query 'vectorBucket.vectorBucketArn' --output text)
 
+# confirm vector index
 export VECTOR_INDEX_ARN=$(aws s3vectors get-index   \
     --region "$AWS_REGION"          \
     --vector-bucket-name "$VECTOR_BUCKET"   \
     --index-name "$VECTOR_INDEX"    \
     --query 'index.indexArn' --output text)
 
-echo "$VECTOR_BUCKET_ARN"
 echo "$VECTOR_INDEX_ARN"
+# arn:aws:s3vectors:us-east-1:099139718958:bucket/bedrock-note-dev-vectors-us-east-1/index/kb-runbooks
 ```
-
-- The service role policy is scoped to `bucket/<VECTOR_BUCKET>/index/<VECTOR_INDEX>`, so the CLI names must match the Terraform outputs.
 
 ---
 
-### Create knowledge base for S3 vector bucket
+#### Create knowledge base
 
 ```sh
-mkdir -p kb/lab_s3_vector
+export EMBED_MODEL_ARN="arn:aws:bedrock:${AWS_REGION}::foundation-model/amazon.titan-embed-text-v2:0"
+export KB_ROLE_ARN=$(terraform -chdir=terraform/project output -raw s3_vectors_kb_role_arn)
 
+# kb config
 cat > kb/lab_s3_vector/config-kb.json <<EOF
 {
     "type": "VECTOR",
@@ -105,6 +111,7 @@ cat > kb/lab_s3_vector/config-kb.json <<EOF
 }
 EOF
 
+# storage config
 cat > kb/lab_s3_vector/config-storage.json <<EOF
 {
     "type": "S3_VECTORS",
@@ -114,18 +121,21 @@ cat > kb/lab_s3_vector/config-storage.json <<EOF
 }
 EOF
 
+# create kb
 export KB_ID=$(aws bedrock-agent create-knowledge-base      \
     --region "$AWS_REGION"      \
     --name "my-s3-vector-kb"    \
     --role-arn "$KB_ROLE_ARN"   \
     --description "Self-managed knowledge base with S3 Vectors"     \
-    --knowledge-base-configuration file://kb/lab_s3_vector/kb-config.json   \
-    --storage-configuration file://kb/lab_s3_vector/storage-config.json     \
+    --knowledge-base-configuration file://kb/lab_s3_vector/config-kb.json   \
+    --storage-configuration file://kb/lab_s3_vector/config-storage.json     \
     --query 'knowledgeBase.knowledgeBaseId'     \
     --output text)
 
 echo "$KB_ID"
+# DVZFPZBR6T
 
+# confirm kb status
 aws bedrock-agent get-knowledge-base    \
     --region "$AWS_REGION"      \
     --knowledge-base-id "$KB_ID"    \
@@ -134,25 +144,26 @@ aws bedrock-agent get-knowledge-base    \
 # ACTIVE
 ```
 
-- Pass either `indexArn` alone, or `vectorBucketArn` plus `indexName`; passing both `indexArn` and `indexName` fails validation.
-
 ---
 
-### Create a data source
+#### Create a data source
 
 ```sh
+export BUCKET_DS=$(terraform -chdir=terraform/project output -raw project_bucket_name)
+
+# data source config
 cat > kb/lab_s3_vector/config-data-source-s3.json <<EOF
 {
     "type": "S3",
     "s3Configuration": {
-        "bucketArn": "arn:aws:s3:::${BUCKET}",
+        "bucketArn": "arn:aws:s3:::${BUCKET_DS}",
         "bucketOwnerAccountId": "${ACCOUNT_ID}",
         "inclusionPrefixes": ["kb-docs/runbooks/"]
     }
 }
 EOF
 
-# chunking cannot be changed after the data source is created
+# ingestion config
 cat > kb/lab_s3_vector/config-ingestion.json <<EOF
 {
     "chunkingConfiguration": {
@@ -165,36 +176,38 @@ cat > kb/lab_s3_vector/config-ingestion.json <<EOF
 }
 EOF
 
+# create data source
 export DS_ID=$(aws bedrock-agent create-data-source     \
     --region "$AWS_REGION"      \
     --name "S3-runbooks"        \
     --knowledge-base-id "$KB_ID"    \
-    --data-source-configuration file://kb/lab_s3_vector/s3-data-source-config.json  \
-    --vector-ingestion-configuration file://kb/lab_s3_vector/ingestion-config.json  \
+    --data-source-configuration file://kb/lab_s3_vector/config-data-source-s3.json  \
+    --vector-ingestion-configuration file://kb/lab_s3_vector/config-ingestion.json  \
     --data-deletion-policy "DELETE"     \
     --query 'dataSource.dataSourceId'   \
     --output text)
 
 echo "$DS_ID"
+# ZWFAGQZURS
 ```
 
 ---
 
-### Upload documents to data source
-
-Reuse the shared sample runbooks in `kb/sample_document/`
+#### Upload documents to data source
 
 ```sh
-aws s3 sync kb/sample_document/ "s3://${BUCKET}/kb-docs/runbooks/"
+aws s3 sync kb/sample_document/ "s3://${BUCKET_DS}/kb-docs/runbooks/"
 
-aws s3 ls "s3://${BUCKET}/kb-docs/runbooks/"
+aws s3 ls "s3://${BUCKET_DS}/kb-docs/runbooks/"
+# 2026-12-17 12:41:45       6865 runbook-high-disk-usage.md
 ```
 
 ---
 
-### Sync the data source
+#### Sync the data source
 
 ```sh
+# create sync job
 export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --region "$AWS_REGION"          \
     --knowledge-base-id "$KB_ID"    \
@@ -203,7 +216,9 @@ export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --output text)
 
 echo "$JOB_ID"
+# UKIBLKRKTO
 
+# get ingestion job
 aws bedrock-agent get-ingestion-job     \
     --region "$AWS_REGION"          \
     --knowledge-base-id "$KB_ID"    \
@@ -225,7 +240,7 @@ aws bedrock-agent get-ingestion-job     \
 #     }
 # }
 
-# confirm that vectors were written to the index
+# confirm in vector
 aws s3vectors list-vectors          \
     --region "$AWS_REGION"          \
     --vector-bucket-name "$VECTOR_BUCKET"   \
@@ -240,73 +255,210 @@ aws s3vectors list-vectors          \
 # ]
 ```
 
-- If the job fails with a metadata size error, reduce `maxTokens` or avoid hierarchical chunking; each vector allows limited metadata (the chunk text is stored as metadata).
-
 ---
 
-### Retrieve
+### Test
 
-For a custom (self-managed) knowledge base, search settings go in `vectorSearchConfiguration`.
+#### Retrieve
 
 ```sh
+export PROMPT="What should I do when the filesystem is out of inodes?"
+
+# get retrieve
 aws bedrock-agent-runtime retrieve      \
     --region "$AWS_REGION"              \
     --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "How do I troubleshoot high disk usage on a Linux host?"}'          \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
     --retrieval-configuration '{"vectorSearchConfiguration":{"numberOfResults":3}}'                 \
-    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
     --output json > kb/lab_s3_vector/output-retrieve.json
+
+# get retrieve score
+aws bedrock-agent-runtime retrieve      \
+    --region "$AWS_REGION"              \
+    --knowledge-base-id "$KB_ID"        \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
+    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
+    --output json > kb/lab_managed_kb/output-retrieve-score.json
+
 ```
 
 ---
 
-### Retrieve and generate
-
-Unlike managed knowledge bases, `RetrieveAndGenerate` works with a self-managed knowledge base.
+#### Retrieve and generate
 
 ```sh
 export MODEL_ID=amazon.nova-lite-v1:0
 
-aws bedrock-agent-runtime retrieve-and-generate     \
-    --region "$AWS_REGION"          \
-    --input '{"text": "What should I do when the filesystem is out of inodes?"}'     \
-    --retrieve-and-generate-configuration "{
-        \"type\": \"KNOWLEDGE_BASE\",
-        \"knowledgeBaseConfiguration\": {
-            \"knowledgeBaseId\": \"${KB_ID}\",
-            \"modelArn\": \"arn:aws:bedrock:${AWS_REGION}::foundation-model/${MODEL_ID}\",
-            \"retrievalConfiguration\": {\"vectorSearchConfiguration\": {\"numberOfResults\": 3}}
+cat > kb/lab_s3_vector/config-retrieve-generate.json << EOF
+{
+    "type": "KNOWLEDGE_BASE",
+    "knowledgeBaseConfiguration": {
+        "knowledgeBaseId": "${KB_ID}",
+        "modelArn": "arn:aws:bedrock:${AWS_REGION}::foundation-model/${MODEL_ID}",
+        "retrievalConfiguration": {"vectorSearchConfiguration":
+            {"numberOfResults": 3}
         }
-    }"  \
-    --query '{answer:output.text,sources:citations[].retrievedReferences[].location.s3Location.uri}'
+    }
+}
+EOF
 
-# {
-#     "answer": "When the filesystem is out of inodes, you should first identify the directories with a huge number of small files, such as session files, mail queues, or temp files. Then, you can clean up these files or move them to another filesystem to free up inodes. Additionally, you can consider extending the volume or resizing the filesystem to increase the number of available inodes. It's important to note that deleting database data files directly is not recommended, and you should contact the database owner before removing anything under the data directory.",
-#     "sources": [
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md"
-#     ]
-# }
+aws bedrock-agent-runtime retrieve-and-generate     \
+    --region "$AWS_REGION"                  \
+    --input "{\"text\": \"$PROMPT\"}"       \
+    --retrieve-and-generate-configuration file://kb/lab_s3_vector/config-retrieve-generate.json     \
+    --output json > kb/lab_s3_vector/output-retrieve-generate.json
 
 ```
 
-- The caller (not the KB service role) needs `bedrock:Retrieve`, `bedrock:RetrieveAndGenerate` and `bedrock:InvokeModel` on the generation model.
-- If your account requires an inference profile for the model, use its ARN as `modelArn` instead.
+---
+
+### Evaluation
+
+#### Prompt Dataset
+
+- `.jsonl` example (one JSON object per line):
+
+```json
+{
+  "conversationTurns": [
+    {
+      "prompt": { "content": [{ "text": "<user query>" }] },
+      "referenceResponses": [
+        { "content": [{ "text": "<ground-truth answer>" }] }
+      ]
+    }
+  ]
+}
+```
+
+- upload sample prompt dataset
+
+```sh
+aws s3 cp kb/sample_eval/linux-rag-qa-3.jsonl "s3://${BUCKET_DS}/evaluation/datasets/rag/linux-rag-qa-3.jsonl"
+```
+
+---
+
+#### Create Job: Retrieve only
+
+```sh
+export DATASET=linux-rag-qa-3
+export JOB_NAME=s3-vector-retrieve-$(date +%Y%m%d-%H%M%S)
+export JUDGE_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
+export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
+
+cat > kb/lab_s3_vector/config-eval-job.json <<EOF
+{
+  "jobName": "$JOB_NAME",
+  "applicationType": "RagEvaluation",
+  "roleArn": "$ROLE_ARN",
+  "evaluationConfig": {
+    "automated": {
+      "datasetMetricConfigs": [
+        {
+          "taskType": "General",
+          "dataset": {
+            "name": "$DATASET",
+            "datasetLocation": { "s3Uri": "s3://${BUCKET_DS}/evaluation/datasets/rag/$DATASET.jsonl" }
+          },
+          "metricNames": [
+            "Builtin.ContextRelevance",
+            "Builtin.ContextCoverage"
+          ]
+        }
+      ],
+      "evaluatorModelConfig": {
+        "bedrockEvaluatorModels": [
+          { "modelIdentifier": "$JUDGE_ID" }
+        ]
+      }
+    }
+  },
+  "inferenceConfig": {
+    "ragConfigs": [
+      {
+        "knowledgeBaseConfig": {
+          "retrieveConfig": {
+            "knowledgeBaseId": "$KB_ID",
+            "knowledgeBaseRetrievalConfiguration": {
+              "vectorSearchConfiguration": { "numberOfResults": 3 }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "outputDataConfig": {
+    "s3Uri": "s3://${BUCKET_DS}/evaluation/rag/s3-vector/retrieve/"
+  }
+}
+EOF
+
+export JOB_ARN=$(aws bedrock create-evaluation-job  \
+    --region "$AWS_REGION"      \
+    --cli-input-json file://kb/lab_s3_vector/config-eval-job.json   \
+    --query jobArn --output text)
+
+echo "$JOB_ARN"
+```
+
+---
+
+#### List Jobs
+
+```sh
+# list eval jobs
+aws bedrock list-evaluation-jobs --region "$AWS_REGION" --max-items 5  \
+    --sort-by CreationTime --sort-order Descending  \
+    --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}"  \
+    --output table
+
+# status of one job
+aws bedrock get-evaluation-job --region "$AWS_REGION"   \
+    --job-identifier "$JOB_ARN"     \
+    --query "{status:status,fail:failureMessages}"
+```
+
+---
+
+#### Check out result
+
+```sh
+aws s3 ls "s3://${BUCKET_DS}/evaluation/rag/s3-vector/retrieve/" --recursive
+aws s3 cp "s3://${BUCKET_DS}/evaluation/rag/s3-vector/retrieve/" ./kb/lab_s3_vector/eval-result/ --recursive
+
+# per-prompt scores + judge reasoning are in the *.jsonl output files
+find ./kb/lab_s3_vector/eval-result/ -name "*.jsonl"
+```
+
+- Interpretation:
+  - `Builtin.ContextRelevance`: how relevant the retrieved chunks are to the query (0–1).
+  - `Builtin.ContextCoverage`: how much of the ground-truth answer is covered by the retrieved chunks (0–1).
+  - Low scores: tune chunk size/overlap, `numberOfResults`, or the embedding model, then re-sync and re-run.
 
 ---
 
 ### Cleanup
 
 ```sh
+# remove data source
 aws bedrock-agent delete-data-source --region "$AWS_REGION" --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID"
 
+# remove kb
 aws bedrock-agent delete-knowledge-base --region "$AWS_REGION" --knowledge-base-id "$KB_ID"
 
-# deleting the knowledge base does not delete the vector store
+# remove vector index
 aws s3vectors delete-index --region "$AWS_REGION" --vector-bucket-name "$VECTOR_BUCKET" --index-name "$VECTOR_INDEX"
 
+# remove vector bucket
 aws s3vectors delete-vector-bucket --region "$AWS_REGION" --vector-bucket-name "$VECTOR_BUCKET"
+
+# remove evaluation job and artifacts
+aws bedrock stop-evaluation-job --region "$AWS_REGION" --job-identifier "$JOB_ARN"
+aws bedrock batch-delete-evaluation-job --region "$AWS_REGION" --job-identifiers "$JOB_ARN"
+aws s3 rm "s3://${BUCKET_DS}/evaluation/rag/s3-vector/" --recursive
+aws s3 rm "s3://${BUCKET_DS}/evaluation/datasets/rag/" --recursive
+rm -rf ./kb/lab_s3_vector/eval-result
 ```
 
 ---
