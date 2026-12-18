@@ -335,6 +335,7 @@ aws bedrock-agent-runtime retrieve-and-generate     \
 
 ```sh
 aws s3 cp kb/sample_eval/linux-rag-qa-3.jsonl "s3://${BUCKET_DS}/evaluation/datasets/rag/linux-rag-qa-3.jsonl"
+# upload: kb/sample_eval/linux-rag-qa-3.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/rag/linux-rag-qa-3.jsonl
 ```
 
 ---
@@ -342,7 +343,10 @@ aws s3 cp kb/sample_eval/linux-rag-qa-3.jsonl "s3://${BUCKET_DS}/evaluation/data
 #### Create Job: Retrieve only
 
 ```sh
-export DATASET=linux-rag-qa-3
+# smoke test
+# export DATASET=linux-rag-qa-3
+
+export DATASET=linux-rag-qa
 export JOB_NAME=s3-vector-retrieve-$(date +%Y%m%d-%H%M%S)
 export JUDGE_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
 export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
@@ -400,6 +404,7 @@ export JOB_ARN=$(aws bedrock create-evaluation-job  \
     --query jobArn --output text)
 
 echo "$JOB_ARN"
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/iuedat43w5de
 ```
 
 ---
@@ -413,10 +418,23 @@ aws bedrock list-evaluation-jobs --region "$AWS_REGION" --max-items 5  \
     --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}"  \
     --output table
 
+# ------------------------------------------------------------------------------------------
+# |                                   ListEvaluationJobs                                   |
+# +-----------------------------------+--------------------------------------+-------------+
+# |              Created              |                Name                  |   Status    |
+# +-----------------------------------+--------------------------------------+-------------+
+# |  2026-12-18T17:43:47.652998+00:00 |  s3-vector-retrieve-20261218-124327  |  InProgress |
+# +-----------------------------------+--------------------------------------+-------------+
+
 # status of one job
 aws bedrock get-evaluation-job --region "$AWS_REGION"   \
     --job-identifier "$JOB_ARN"     \
     --query "{status:status,fail:failureMessages}"
+
+# {
+#     "status": "Completed",
+#     "fail": null
+# }
 ```
 
 ---
@@ -425,11 +443,16 @@ aws bedrock get-evaluation-job --region "$AWS_REGION"   \
 
 ```sh
 aws s3 ls "s3://${BUCKET_DS}/evaluation/rag/s3-vector/retrieve/" --recursive
+
 aws s3 cp "s3://${BUCKET_DS}/evaluation/rag/s3-vector/retrieve/" ./kb/lab_s3_vector/eval-result/ --recursive
 
 # per-prompt scores + judge reasoning are in the *.jsonl output files
 find ./kb/lab_s3_vector/eval-result/ -name "*.jsonl"
 ```
+
+---
+
+![eval_rag_s3_vector](./img/eval_rag_s3_vector.png)
 
 - Interpretation:
   - `Builtin.ContextRelevance`: how relevant the retrieved chunks are to the query (0–1).

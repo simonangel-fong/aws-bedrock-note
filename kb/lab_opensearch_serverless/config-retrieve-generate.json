@@ -1,0 +1,12 @@
+{
+  "type": "KNOWLEDGE_BASE",
+  "knowledgeBaseConfiguration": {
+    "knowledgeBaseId": "VDDOMPIXCS",
+    "modelArn": "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0",
+    "retrievalConfiguration": {
+      "vectorSearchConfiguration": {
+        "numberOfResults": 3
+      }
+    }
+  }
+}

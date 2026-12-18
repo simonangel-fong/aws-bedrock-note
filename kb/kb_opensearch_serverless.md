@@ -4,51 +4,39 @@
 
 - [Bedrock Self-managed Knowledge Bases - OpenSearch Serverless](#bedrock-self-managed-knowledge-bases---opensearch-serverless)
   - [Lab: Self-managed Knowledge Bases with OpenSearch Serverless](#lab-self-managed-knowledge-bases-with-opensearch-serverless)
-    - [Setup Variable](#setup-variable)
-    - [Create OpenSearch Serverless collection](#create-opensearch-serverless-collection)
-    - [Create vector index](#create-vector-index)
-    - [Create knowledge base](#create-knowledge-base)
+    - [Create OpenSearch Serverless](#create-opensearch-serverless)
+      - [Create collection](#create-collection)
+      - [Create vector index](#create-vector-index)
+    - [Create Knowledge Base](#create-knowledge-base)
     - [Create a data source](#create-a-data-source)
     - [Upload documents to data source](#upload-documents-to-data-source)
     - [Sync the data source](#sync-the-data-source)
-    - [Retrieve](#retrieve)
-    - [Retrieve and generate](#retrieve-and-generate)
+    - [Test](#test)
+      - [Retrieve](#retrieve)
+      - [Retrieve and generate](#retrieve-and-generate)
+    - [Evaluation](#evaluation)
     - [Cleanup](#cleanup)
 
 ---
 
 ## Lab: Self-managed Knowledge Bases with OpenSearch Serverless
 
-In a self-managed knowledge base you choose the embedding model and the vector store. Here the embedding model is Amazon Titan Text Embeddings V2 and the vector store is an Amazon OpenSearch Serverless `VECTORSEARCH` collection.
+### Create OpenSearch Serverless
 
-- The service role (`aoss_kb`) and the collection/index names come from Terraform (`terraform/project/10_iam_kb_opensearch_serverless.tf`). Run `terraform apply` first.
-- The collection, its policies and the vector index are created with the AWS CLI below.
-- The service role needs `aoss:APIAccessAll` (IAM) **and** must be a principal in the collection's data access policy.
-- The vector index is created with a signed request to the collection endpoint (the AWS CLI cannot create indexes). This lab uses [awscurl](https://github.com/okigan/awscurl) (`pip install awscurl`).
-- OpenSearch Serverless is billed per OCU-hour while the collection exists. Do the [cleanup](#cleanup) when finished.
+#### Create collection
 
-### Setup Variable
+- Variables
 
 ```sh
 export AWS_REGION=us-east-1
 export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 export CALLER_ARN=$(aws sts get-caller-identity --query Arn --output text)
-export BUCKET=$(terraform -chdir=terraform/project output -raw project_bucket_name)
 export KB_ROLE_ARN=$(terraform -chdir=terraform/project output -raw aoss_kb_role_arn)
-export AOSS_COLLECTION=$(terraform -chdir=terraform/project output -raw aoss_collection_name)
-export AOSS_INDEX=$(terraform -chdir=terraform/project output -raw aoss_index_name)
-export EMBED_MODEL_ARN="arn:aws:bedrock:${AWS_REGION}::foundation-model/amazon.titan-embed-text-v2:0"
 
-mkdir -p kb/lab_opensearch_serverless
+export AOSS_COLLECTION=$(terraform -chdir=terraform/project output -raw aoss_collection_name)
 ```
 
-- If you run the CLI as an assumed role, replace `CALLER_ARN` with the IAM role ARN (not the session ARN).
-
----
-
-### Create OpenSearch Serverless collection
-
-A collection needs an encryption policy and a network policy before it is created, and a data access policy to let principals use it.
+- Policy
 
 ```sh
 # encryption policy: AWS owned key
@@ -58,15 +46,65 @@ aws opensearchserverless create-security-policy     \
     --type encryption               \
     --policy "{\"Rules\":[{\"ResourceType\":\"collection\",\"Resource\":[\"collection/${AOSS_COLLECTION}\"]}],\"AWSOwnedKey\":true}"
 
-# network policy: public endpoint (lab only; use a VPC endpoint for private access)
+# {
+#     "securityPolicyDetail": {
+#         "type": "encryption",
+#         "name": "kb-runbooks-enc",
+#         "policyVersion": "MTc5NzYxODA0NDUzMF8x",
+#         "policy": {
+#             "Rules": [
+#                 {
+#                     "Resource": [
+#                         "collection/kb-runbooks"
+#                     ],
+#                     "ResourceType": "collection"
+#                 }
+#             ],
+#             "AWSOwnedKey": true
+#         },
+#         "createdDate": 1797618044530,
+#         "lastModifiedDate": 1797618044530
+#     }
+# }
+
+# network policy: public endpoint
 aws opensearchserverless create-security-policy     \
     --region "$AWS_REGION"          \
     --name "${AOSS_COLLECTION}-net" \
     --type network                  \
     --policy "[{\"Rules\":[{\"ResourceType\":\"collection\",\"Resource\":[\"collection/${AOSS_COLLECTION}\"]},{\"ResourceType\":\"dashboard\",\"Resource\":[\"collection/${AOSS_COLLECTION}\"]}],\"AllowFromPublic\":true}]"
 
-# data access policy: the KB service role (reads/writes the index) and you (create the index)
-cat > kb/lab_opensearch_serverless/data-access-policy.json <<EOF
+# {
+#     "securityPolicyDetail": {
+#         "type": "network",
+#         "name": "kb-runbooks-net",
+#         "policyVersion": "MTc5NzYxODA3MDYxOV8x",
+#         "policy": [
+#             {
+#                 "Rules": [
+#                     {
+#                         "Resource": [
+#                             "collection/kb-runbooks"
+#                         ],
+#                         "ResourceType": "collection"
+#                     },
+#                     {
+#                         "Resource": [
+#                             "collection/kb-runbooks"
+#                         ],
+#                         "ResourceType": "dashboard"
+#                     }
+#                 ],
+#                 "AllowFromPublic": true
+#             }
+#         ],
+#         "createdDate": 1797618070619,
+#         "lastModifiedDate": 1797618070619
+#     }
+# }
+
+# data access policy: the KB service role
+cat > kb/lab_opensearch_serverless/config-data-access-policy.json <<EOF
 [
     {
         "Rules": [
@@ -97,11 +135,62 @@ cat > kb/lab_opensearch_serverless/data-access-policy.json <<EOF
 ]
 EOF
 
+# access policy
 aws opensearchserverless create-access-policy       \
     --region "$AWS_REGION"          \
     --name "${AOSS_COLLECTION}-access"  \
     --type data                     \
-    --policy file://kb/lab_opensearch_serverless/data-access-policy.json
+    --policy file://kb/lab_opensearch_serverless/config-data-access-policy.json
+
+# {
+#     "accessPolicyDetail": {
+#         "type": "data",
+#         "name": "kb-runbooks-access",
+#         "policyVersion": "MTc5NzYxODEzMTQzOV8x",
+#         "policy": [
+#             {
+#                 "Rules": [
+#                     {
+#                         "Resource": [
+#                             "collection/kb-runbooks"
+#                         ],
+#                         "Permission": [
+#                             "aoss:CreateCollectionItems",
+#                             "aoss:DescribeCollectionItems",
+#                             "aoss:UpdateCollectionItems"
+#                         ],
+#                         "ResourceType": "collection"
+#                     },
+#                     {
+#                         "Resource": [
+#                             "index/kb-runbooks/*"
+#                         ],
+#                         "Permission": [
+#                             "aoss:CreateIndex",
+#                             "aoss:DescribeIndex",
+#                             "aoss:UpdateIndex",
+#                             "aoss:DeleteIndex",
+#                             "aoss:ReadDocument",
+#                             "aoss:WriteDocument"
+#                         ],
+#                         "ResourceType": "index"
+#                     }
+#                 ],
+#                 "Principal": [
+#                     "arn:aws:iam::099139718958:role/aws-bedrock-note-dev-bedrock-kb-aoss",
+#                     "arn:aws:iam::099139718958:user/wenhaofang"
+#                 ]
+#             }
+#         ],
+#         "createdDate": 1797618131439,
+#         "lastModifiedDate": 1797618131439
+#     }
+# }
+```
+
+- Create collection
+
+```sh
 
 # create the collection
 aws opensearchserverless create-collection  \
@@ -111,48 +200,56 @@ aws opensearchserverless create-collection  \
 
 # {
 #     "createCollectionDetail": {
-#         "id": "19i24ebc0l75f5dy80h3",
+#         "id": "06eiv6h7a8629d49b9i2",
 #         "name": "kb-runbooks",
 #         "status": "CREATING",
 #         "type": "VECTORSEARCH",
-#         "arn": "arn:aws:aoss:us-east-1:099139718958:collection/19i24ebc0l75f5dy80h3",
+#         "arn": "arn:aws:aoss:us-east-1:099139718958:collection/06eiv6h7a8629d49b9i2",
 #         "kmsKeyArn": "auto",
 #         "standbyReplicas": "ENABLED",
 #         "deletionProtection": "DISABLED",
-#         "createdDate": 1797537925036,
-#         "lastModifiedDate": 1797537925036
+#         "createdDate": 1797618204185,
+#         "lastModifiedDate": 1797618204185
 #     }
 # }
 
-# wait for ACTIVE (takes several minutes)
+# wait for ACTIVE
 aws opensearchserverless batch-get-collection   \
     --region "$AWS_REGION"          \
     --names "$AOSS_COLLECTION"      \
     --query 'collectionDetails[0].status' --output text
 
 # ACTIVE
+```
 
+- Get metadata
+
+```sh
 export COLLECTION_ID=$(aws opensearchserverless batch-get-collection    \
     --region "$AWS_REGION" --names "$AOSS_COLLECTION"   \
     --query 'collectionDetails[0].id' --output text)
+
+echo "$COLLECTION_ID"
+# 06eiv6h7a8629d49b9i2
 
 export COLLECTION_ARN=$(aws opensearchserverless batch-get-collection   \
     --region "$AWS_REGION" --names "$AOSS_COLLECTION"   \
     --query 'collectionDetails[0].arn' --output text)
 
+echo "$COLLECTION_ARN"
+# arn:aws:aoss:us-east-1:099139718958:collection/06eiv6h7a8629d49b9i2
+
 export COLLECTION_ENDPOINT=$(aws opensearchserverless batch-get-collection  \
     --region "$AWS_REGION" --names "$AOSS_COLLECTION"   \
     --query 'collectionDetails[0].collectionEndpoint' --output text)
 
-echo "$COLLECTION_ARN"
-# arn:aws:aoss:us-east-1:099139718958:collection/19i24ebc0l75f5dy80h3
 echo "$COLLECTION_ENDPOINT"
-# https://19i24ebc0l75f5dy80h3.us-east-1.aoss.amazonaws.com
+# https://06eiv6h7a8629d49b9i2.us-east-1.aoss.amazonaws.com
 ```
 
 ---
 
-### Create vector index
+#### Create vector index
 
 The index mapping must match the embedding model and the field names passed to the knowledge base.
 
@@ -163,7 +260,10 @@ The index mapping must match the embedding model and the field names passed to t
 | `bedrock-metadata` | `text`, `index: false`       | Bedrock stores source metadata here (not searched) |
 
 ```sh
-cat > kb/lab_opensearch_serverless/index-mapping.json <<EOF
+export AOSS_INDEX=$(terraform -chdir=terraform/project output -raw aoss_index_name)
+
+# index mapping config
+cat > kb/lab_opensearch_serverless/config-index-mapping.json <<EOF
 {
     "settings": {
         "index": {
@@ -199,21 +299,21 @@ sleep 60
 awscurl --service aoss --region "$AWS_REGION"   \
     -X PUT                                      \
     -H "Content-Type: application/json"         \
-    -d @kb/lab_opensearch_serverless/index-mapping.json     \
+    -d @kb/lab_opensearch_serverless/config-index-mapping.json     \
     "${COLLECTION_ENDPOINT}/${AOSS_INDEX}"
 
 # {"acknowledged":true,"shards_acknowledged":true,"index":"kb-runbooks-index"}
 ```
 
-- The index must exist before you create the knowledge base.
-- Use dimension 1024 to match the `dimensions` set on the knowledge base. The distance metric for float embeddings is Euclidean (`l2`).
-
 ---
 
-### Create knowledge base
+### Create Knowledge Base
 
 ```sh
-cat > kb/lab_opensearch_serverless/kb-config.json <<EOF
+export EMBED_MODEL_ARN="arn:aws:bedrock:${AWS_REGION}::foundation-model/amazon.titan-embed-text-v2:0"
+
+# kb config
+cat > kb/lab_opensearch_serverless/config-kb.json <<EOF
 {
     "type": "VECTOR",
     "vectorKnowledgeBaseConfiguration": {
@@ -228,7 +328,8 @@ cat > kb/lab_opensearch_serverless/kb-config.json <<EOF
 }
 EOF
 
-cat > kb/lab_opensearch_serverless/storage-config.json <<EOF
+# storage config
+cat > kb/lab_opensearch_serverless/config-storage.json <<EOF
 {
     "type": "OPENSEARCH_SERVERLESS",
     "opensearchServerlessConfiguration": {
@@ -243,17 +344,19 @@ cat > kb/lab_opensearch_serverless/storage-config.json <<EOF
 }
 EOF
 
+# create kb
 export KB_ID=$(aws bedrock-agent create-knowledge-base      \
     --region "$AWS_REGION"      \
     --name "my-aoss-kb"         \
     --role-arn "$KB_ROLE_ARN"   \
     --description "Self-managed knowledge base with OpenSearch Serverless"  \
-    --knowledge-base-configuration file://kb/lab_opensearch_serverless/kb-config.json   \
-    --storage-configuration file://kb/lab_opensearch_serverless/storage-config.json     \
+    --knowledge-base-configuration file://kb/lab_opensearch_serverless/config-kb.json   \
+    --storage-configuration file://kb/lab_opensearch_serverless/config-storage.json     \
     --query 'knowledgeBase.knowledgeBaseId'     \
     --output text)
 
 echo "$KB_ID"
+# VDDOMPIXCS
 
 aws bedrock-agent get-knowledge-base    \
     --region "$AWS_REGION"      \
@@ -263,27 +366,27 @@ aws bedrock-agent get-knowledge-base    \
 # ACTIVE
 ```
 
-- The field names in `fieldMapping` must match the index mapping exactly.
-- If creation fails with a 403 / "unable to access the collection", the data access policy has not propagated yet, or the KB role is missing from its principals.
-
 ---
 
 ### Create a data source
 
 ```sh
-cat > kb/lab_opensearch_serverless/s3-data-source-config.json <<EOF
+export BUCKET_DS=$(terraform -chdir=terraform/project output -raw project_bucket_name)
+
+# data source config
+cat > kb/lab_opensearch_serverless/config-data-source-s3.json <<EOF
 {
     "type": "S3",
     "s3Configuration": {
-        "bucketArn": "arn:aws:s3:::${BUCKET}",
+        "bucketArn": "arn:aws:s3:::${BUCKET_DS}",
         "bucketOwnerAccountId": "${ACCOUNT_ID}",
         "inclusionPrefixes": ["kb-docs/runbooks/"]
     }
 }
 EOF
 
-# chunking cannot be changed after the data source is created
-cat > kb/lab_opensearch_serverless/ingestion-config.json <<EOF
+# ingestion config
+cat > kb/lab_opensearch_serverless/config-ingestion.json <<EOF
 {
     "chunkingConfiguration": {
         "chunkingStrategy": "FIXED_SIZE",
@@ -295,30 +398,30 @@ cat > kb/lab_opensearch_serverless/ingestion-config.json <<EOF
 }
 EOF
 
+# Create data source
 export DS_ID=$(aws bedrock-agent create-data-source     \
     --region "$AWS_REGION"      \
     --name "S3-runbooks"        \
     --knowledge-base-id "$KB_ID"    \
-    --data-source-configuration file://kb/lab_opensearch_serverless/s3-data-source-config.json  \
-    --vector-ingestion-configuration file://kb/lab_opensearch_serverless/ingestion-config.json  \
+    --data-source-configuration file://kb/lab_opensearch_serverless/config-data-source-s3.json  \
+    --vector-ingestion-configuration file://kb/lab_opensearch_serverless/config-ingestion.json  \
     --data-deletion-policy "DELETE"     \
     --query 'dataSource.dataSourceId'   \
     --output text)
 
 echo "$DS_ID"
-# IFUSXOZLQV
+# 1JUF96URPU
 ```
 
 ---
 
 ### Upload documents to data source
 
-Reuse the shared sample runbooks in `kb/sample_document/`
-
 ```sh
-aws s3 sync kb/sample_document/ "s3://${BUCKET}/kb-docs/runbooks/"
+aws s3 sync kb/sample_document/ "s3://${BUCKET_DS}/kb-docs/runbooks/"
 
-aws s3 ls "s3://${BUCKET}/kb-docs/runbooks/"
+aws s3 ls "s3://${BUCKET_DS}/kb-docs/runbooks/"
+# 2026-12-17 12:41:45       6865 runbook-high-disk-usage.mds
 ```
 
 ---
@@ -334,7 +437,7 @@ export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
     --output text)
 
 echo "$JOB_ID"
-# ASKMUMVR7G
+# TLLYLB6XSK
 
 aws bedrock-agent get-ingestion-job     \
     --region "$AWS_REGION"          \
@@ -357,40 +460,47 @@ aws bedrock-agent get-ingestion-job     \
 #     }
 # }
 
-# confirm that documents were written to the index
+# confirm index
 awscurl --service aoss --region "$AWS_REGION"   \
     -X POST                                     \
     -H "Content-Type: application/json"         \
     -d '{"size": 1, "_source": ["text"]}'       \
     "${COLLECTION_ENDPOINT}/${AOSS_INDEX}/_search"
 
-# {"took":77,"timed_out":false,"_shards":{"total":0,"successful":0,"skipped":0,"failed":0},"hits":{"total":{"value":7,"relation":"eq"},"max_score":1.0,"hits":[{"_index":"kb-runbooks-index","_id":"1%3A0%3ATiOmhaIBu6kBy5K7QNiw","_score":1.0,"_source":{"text":"# Runbook: High Disk Usage on Linux Hosts"}}]}}
+# {"took":95,"timed_out":false,"_shards":{"total":0,"successful":0,"skipped":0,"failed":0},"hits":{"total":{"value":9,"relation":"eq"},"max_score":1.0,"hits":[{"_index":"kb-runbooks-index","_id":"1%3A0%3AKgh8iqIBFcH3IHZErEUb","_score":1.0,"_source":{"text":"# Runbook: High Disk Usage on Linux Hosts\nField Value\nRunbook ID RBINFRA004 Service Linux EC2 instances (application and database hosts) Alert names `DiskUsageHigh` (warning, >= 80%), `DiskUsageCritical` (critical, >= 90%) Severity SEV3 at 80%, SEV2 at 90%, SEV1 if the filesystem reaches 100% on a production host Owner Platform / SRE team Last reviewed 20261201"}}]}}
 
 ```
 
 ---
 
-### Retrieve
+### Test
 
-For a custom (self-managed) knowledge base, search settings go in `vectorSearchConfiguration`.
+#### Retrieve
 
 ```sh
+export PROMPT="What should I do when the filesystem is out of inodes?"
+
+# get retrieve
 aws bedrock-agent-runtime retrieve      \
     --region "$AWS_REGION"              \
     --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "How do I troubleshoot high disk usage on a Linux host?"}'          \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
     --retrieval-configuration '{"vectorSearchConfiguration":{"numberOfResults":3}}'                 \
-    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
     --output json > kb/lab_opensearch_serverless/output-retrieve.json
-```
 
-With OpenSearch Serverless you can also choose the search type (`HYBRID` combines keyword and semantic search; it needs the text field to be searchable, which the mapping above provides):
-
-```sh
+# get retrieve score
 aws bedrock-agent-runtime retrieve      \
     --region "$AWS_REGION"              \
     --knowledge-base-id "$KB_ID"        \
-    --retrieval-query '{"text": "inode exhaustion df -i"}'  \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
+    --query 'retrievalResults[].{score:score,source:location.s3Location.uri,text:content.text}'     \
+    --output json > kb/lab_opensearch_serverless/output-retrieve-score.json
+
+# get hybrid
+aws bedrock-agent-runtime retrieve      \
+    --region "$AWS_REGION"              \
+    --knowledge-base-id "$KB_ID"        \
+    --retrieval-query "{\"text\": \"$PROMPT\"}"     \
     --retrieval-configuration '{"vectorSearchConfiguration":{"numberOfResults":3,"overrideSearchType":"HYBRID"}}'   \
     --query 'retrievalResults[].{score:score,text:content.text}'        \
     --output json > kb/lab_opensearch_serverless/output-retrieve-hybrid.json
@@ -398,38 +508,40 @@ aws bedrock-agent-runtime retrieve      \
 
 ---
 
-### Retrieve and generate
+#### Retrieve and generate
 
 ```sh
 export MODEL_ID=amazon.nova-lite-v1:0
 
-aws bedrock-agent-runtime retrieve-and-generate     \
-    --region "$AWS_REGION"          \
-    --input '{"text": "What should I do when the filesystem is out of inodes?"}'     \
-    --retrieve-and-generate-configuration "{
-        \"type\": \"KNOWLEDGE_BASE\",
-        \"knowledgeBaseConfiguration\": {
-            \"knowledgeBaseId\": \"${KB_ID}\",
-            \"modelArn\": \"arn:aws:bedrock:${AWS_REGION}::foundation-model/${MODEL_ID}\",
-            \"retrievalConfiguration\": {\"vectorSearchConfiguration\": {\"numberOfResults\": 3}}
+# retrieve-generate config
+cat > kb/lab_opensearch_serverless/config-retrieve-generate.json <<EOF
+{
+    "type": "KNOWLEDGE_BASE",
+    "knowledgeBaseConfiguration": {
+        "knowledgeBaseId": "${KB_ID}",
+        "modelArn": "arn:aws:bedrock:${AWS_REGION}::foundation-model/${MODEL_ID}",
+        "retrievalConfiguration": {
+            "vectorSearchConfiguration": {
+                "numberOfResults": 3
+            }
         }
-    }"  \
-    --query '{answer:output.text,sources:citations[].retrievedReferences[].location.s3Location.uri}'
+    }
+}
+EOF
 
-# {
-#     "answer": "When the filesystem is out of inodes, you should first identify the directories with a huge number of small files, such as session files, mail queues, or temp files. Then, you can clean up these files by compressing or removing old rotated logs, force log rotation, or truncating a large active log without breaking the writing process. If the filesystem is out of inodes due to deleted-but-open files, you can release these files by restarting the process holding the file after confirming it is safe to restart. If the filesystem is out of inodes due to package caches, you can clean them up using the package manager's own tooling. If the filesystem is out of inodes due to database growth, you can purge old binary logs or archived WAL files using the database's own tooling, not `rm`. If the filesystem is out of inodes due to data legitimately growing, you can extend the volume by creating an EBS snapshot of the volume, increasing the volume size, growing the partition and filesystem on the host.",
-#     "sources": [
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md",
-#         "s3://aws-bedrock-note-dev-us-east-1/kb-docs/runbooks/runbook-high-disk-usage.md"
-#     ]
-# }
+# get retrieve-generate
+aws bedrock-agent-runtime retrieve-and-generate     \
+    --region "$AWS_REGION"                          \
+    --input "{\"text\": \"$PROMPT\"}"       \
+    --retrieve-and-generate-configuration file://kb/lab_opensearch_serverless/config-retrieve-generate.json   \
+    --output json > kb/lab_opensearch_serverless/output-retrieve-generate.json
 ```
 
-- The caller (not the KB service role) needs `bedrock:Retrieve`, `bedrock:RetrieveAndGenerate` and `bedrock:InvokeModel` on the generation model.
+---
+
+### Evaluation
+
+
 
 ---
 

@@ -1,0 +1,44 @@
+{
+  "citations": [
+    {
+      "generatedResponsePart": {
+        "textResponsePart": {
+          "span": {
+            "end": 164,
+            "start": 0
+          },
+          "text": "When the filesystem is out of inodes, you should first identify the directories with a huge number of small files, such as session files, mail queues, or temp files"
+        }
+      },
+      "retrievedReferences": []
+    },
+    {
+      "generatedResponsePart": {
+        "textResponsePart": {
+          "span": {
+            "end": 253,
+            "start": 166
+          },
+          "text": "Then, you can clean up these files or move them to another filesystem with more inodes"
+        }
+      },
+      "retrievedReferences": []
+    },
+    {
+      "generatedResponsePart": {
+        "textResponsePart": {
+          "span": {
+            "end": 434,
+            "start": 255
+          },
+          "text": "If the filesystem is legitimately growing, you can extend the volume by creating an EBS snapshot, increasing the volume size, and growing the partition and filesystem on the host"
+        }
+      },
+      "retrievedReferences": []
+    }
+  ],
+  "output": {
+    "text": "When the filesystem is out of inodes, you should first identify the directories with a huge number of small files, such as session files, mail queues, or temp files. Then, you can clean up these files or move them to another filesystem with more inodes. If the filesystem is legitimately growing, you can extend the volume by creating an EBS snapshot, increasing the volume size, and growing the partition and filesystem on the host."
+  },
+  "sessionId": "68b7f0ea-7401-44a4-a39a-166ecc6f605c"
+}
