@@ -1,7 +1,7 @@
 # 06_iam_eval.tf
 
 # ###############################
-# Project-level IAM service role for Bedrock model evaluation jobs
+# IAM role: Bedrock model evaluation jobs
 # ###############################
 # trust policy: allow assume role
 data "aws_iam_policy_document" "bedrock_eval_job_trust_policy" {
@@ -33,7 +33,6 @@ data "aws_iam_policy_document" "bedrock_eval_job_trust_policy" {
 # identity policy: allow assume role
 data "aws_iam_policy_document" "bedrock_eval_job_roles_policy" {
   # allow invoke model, and the extra actions in the AWS-documented service role policy
-  # https://docs.aws.amazon.com/bedrock/latest/userguide/automatic-service-roles.html
   statement {
     effect = "Allow"
     actions = [
@@ -58,7 +57,6 @@ data "aws_iam_policy_document" "bedrock_eval_job_roles_policy" {
   }
 
   # allow RAG evaluation jobs to query knowledge bases in this account/region
-  # https://docs.aws.amazon.com/bedrock/latest/userguide/rag-eval-service-roles.html
   statement {
     effect = "Allow"
     actions = [
@@ -86,7 +84,7 @@ data "aws_iam_policy_document" "bedrock_eval_job_roles_policy" {
   }
 }
 
-# assume role
+# Assume role
 resource "aws_iam_role" "eval" {
   name               = "${local.name_prefix}-bedrock-eval"
   assume_role_policy = data.aws_iam_policy_document.bedrock_eval_job_trust_policy.json

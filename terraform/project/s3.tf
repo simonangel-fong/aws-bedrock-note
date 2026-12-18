@@ -4,11 +4,10 @@
 # Project-level S3 bucket
 # ###############################
 
-
 resource "aws_s3_bucket" "project" {
-  region        = var.aws_region                           # pin explicitly: otherwise the region stays whatever state recorded
-  bucket        = "${local.name_prefix}-${var.aws_region}" # region in the name: bucket names are global
-  force_destroy = true                                     # demo project: allow destroy even when the bucket has objects
+  region        = var.aws_region
+  bucket        = "${local.name_prefix}-${var.aws_region}"
+  force_destroy = true
 }
 
 resource "aws_s3_bucket_ownership_controls" "project" {

@@ -1,6 +1,6 @@
 # Bedrock Model
 
-[Back](../README.md)
+[Back](../../README.md)
 
 - [Bedrock Model](#bedrock-model)
   - [List Model](#list-model)

@@ -1,6 +1,6 @@
 # AWS Bedrock Notes
 
-- [Model](./model/model/model.md)s
+- [Model](./model/model/model.md)
   - [Modlel Evaluation](./evaluation/model/eval_model.md)
   - [Performance](./model/performance/performance.md)
 - [Prompt Management](./prompt/prompt_mgmt/prompt_mgmt.md)
@@ -9,9 +9,6 @@
 - [Guardrail](./guardrail/guardrail.md)
 
 - [Knowledge Base](./kb/kb.md)
-  - [Managed Knowledge Base](./kb/mngd_kb.md)
+  - [Managed Knowledge Base](./kb/kb_mngd.md)
   - [Vector Storage - S3 vector](./kb/kb_s3_vector.md)
   - [Vector Storage - OpenSearch Serverless](./kb/kb_opensearch_serverless.md)
-  - [RAG evaluation](./evaluation/rag/rag.md)
-
-- lambda

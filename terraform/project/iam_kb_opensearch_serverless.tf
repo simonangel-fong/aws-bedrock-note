@@ -43,7 +43,6 @@ data "aws_iam_policy_document" "bedrock_aoss_kb_policy" {
     }
   }
 
-  # the collection ID is only known after the CLI creates the collection, so scope to this account/region.
   # Index-level access is still limited by the collection's data access policy.
   statement {
     sid       = "OpenSearchServerlessApiAccess"
