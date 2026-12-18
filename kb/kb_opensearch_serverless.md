@@ -8,13 +8,18 @@
       - [Create collection](#create-collection)
       - [Create vector index](#create-vector-index)
     - [Create Knowledge Base](#create-knowledge-base)
-    - [Create a data source](#create-a-data-source)
-    - [Upload documents to data source](#upload-documents-to-data-source)
-    - [Sync the data source](#sync-the-data-source)
+      - [Create Knowledge Base](#create-knowledge-base-1)
+      - [Create a data source](#create-a-data-source)
+      - [Upload documents to data source](#upload-documents-to-data-source)
+      - [Sync the data source](#sync-the-data-source)
     - [Test](#test)
       - [Retrieve](#retrieve)
       - [Retrieve and generate](#retrieve-and-generate)
     - [Evaluation](#evaluation)
+      - [Prompt Dataset](#prompt-dataset)
+      - [Create Job: Retrieve only](#create-job-retrieve-only)
+      - [List Jobs](#list-jobs)
+      - [Check out result](#check-out-result)
     - [Cleanup](#cleanup)
 
 ---
@@ -309,6 +314,8 @@ awscurl --service aoss --region "$AWS_REGION"   \
 
 ### Create Knowledge Base
 
+#### Create Knowledge Base
+
 ```sh
 export EMBED_MODEL_ARN="arn:aws:bedrock:${AWS_REGION}::foundation-model/amazon.titan-embed-text-v2:0"
 
@@ -368,7 +375,7 @@ aws bedrock-agent get-knowledge-base    \
 
 ---
 
-### Create a data source
+#### Create a data source
 
 ```sh
 export BUCKET_DS=$(terraform -chdir=terraform/project output -raw project_bucket_name)
@@ -415,7 +422,7 @@ echo "$DS_ID"
 
 ---
 
-### Upload documents to data source
+#### Upload documents to data source
 
 ```sh
 aws s3 sync kb/sample_document/ "s3://${BUCKET_DS}/kb-docs/runbooks/"
@@ -426,7 +433,7 @@ aws s3 ls "s3://${BUCKET_DS}/kb-docs/runbooks/"
 
 ---
 
-### Sync the data source
+#### Sync the data source
 
 ```sh
 export JOB_ID=$(aws bedrock-agent start-ingestion-job       \
@@ -541,24 +548,179 @@ aws bedrock-agent-runtime retrieve-and-generate     \
 
 ### Evaluation
 
+#### Prompt Dataset
 
+- `.jsonl` example (one JSON object per line):
+
+```json
+{
+  "conversationTurns": [
+    {
+      "prompt": { "content": [{ "text": "<user query>" }] },
+      "referenceResponses": [
+        { "content": [{ "text": "<ground-truth answer>" }] }
+      ]
+    }
+  ]
+}
+```
+
+- upload sample prompt dataset
+
+```sh
+aws s3 cp kb/sample_eval/linux-rag-qa-3.jsonl "s3://${BUCKET_DS}/evaluation/datasets/rag/linux-rag-qa-3.jsonl"
+# upload: kb/sample_eval/linux-rag-qa-3.jsonl to s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/rag/linux-rag-qa-3.jsonl
+```
+
+---
+
+#### Create Job: Retrieve only
+
+- OpenSearch Serverless supports hybrid (vector + keyword) search, so run the job once per search type and compare.
+
+```sh
+export DATASET=linux-rag-qa
+export JUDGE_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
+export ROLE_ARN=$(terraform -chdir=terraform/project output -raw eval_role_arn)
+export SEARCH_TYPE=SEMANTIC     # SEMANTIC | HYBRID
+export SEARCH_TYPE_LC=$(echo "$SEARCH_TYPE" | tr '[:upper:]' '[:lower:]')
+export JOB_NAME=aoss-retrieve-${SEARCH_TYPE_LC}-$(date +%Y%m%d-%H%M%S)
+
+cat > kb/lab_opensearch_serverless/config-eval-job-${SEARCH_TYPE_LC}.json <<EOF
+{
+  "jobName": "$JOB_NAME",
+  "applicationType": "RagEvaluation",
+  "roleArn": "$ROLE_ARN",
+  "evaluationConfig": {
+    "automated": {
+      "datasetMetricConfigs": [
+        {
+          "taskType": "General",
+          "dataset": {
+            "name": "$DATASET",
+            "datasetLocation": { "s3Uri": "s3://${BUCKET_DS}/evaluation/datasets/rag/$DATASET.jsonl" }
+          },
+          "metricNames": [
+            "Builtin.ContextRelevance",
+            "Builtin.ContextCoverage"
+          ]
+        }
+      ],
+      "evaluatorModelConfig": {
+        "bedrockEvaluatorModels": [
+          { "modelIdentifier": "$JUDGE_ID" }
+        ]
+      }
+    }
+  },
+  "inferenceConfig": {
+    "ragConfigs": [
+      {
+        "knowledgeBaseConfig": {
+          "retrieveConfig": {
+            "knowledgeBaseId": "$KB_ID",
+            "knowledgeBaseRetrievalConfiguration": {
+              "vectorSearchConfiguration": {
+                "numberOfResults": 3,
+                "overrideSearchType": "$SEARCH_TYPE"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "outputDataConfig": {
+    "s3Uri": "s3://${BUCKET_DS}/evaluation/rag/aoss/retrieve-${SEARCH_TYPE_LC}/"
+  }
+}
+EOF
+
+export JOB_ARN=$(aws bedrock create-evaluation-job  \
+    --region "$AWS_REGION"      \
+    --cli-input-json file://kb/lab_opensearch_serverless/config-eval-job-${SEARCH_TYPE_LC}.json   \
+    --query jobArn --output text)
+
+echo "$JOB_ARN"
+# arn:aws:bedrock:us-east-1:099139718958:evaluation-job/lse9v09oam9l
+
+```
+
+---
+
+#### List Jobs
+
+```sh
+# list eval jobs
+aws bedrock list-evaluation-jobs --region "$AWS_REGION" --max-items 5  \
+    --name-contains aoss-retrieve       \
+    --sort-by CreationTime --sort-order Descending  \
+    --query "jobSummaries[].{Name:jobName,Status:status,Created:creationTime}"  \
+    --output table
+
+# ----------------------------------------------------------------------------------------------
+# |                                     ListEvaluationJobs                                     |
+# +-----------------------------------+------------------------------------------+-------------+
+# |              Created              |                  Name                    |   Status    |
+# +-----------------------------------+------------------------------------------+-------------+
+# |  2026-12-18T19:35:00.620484+00:00 |  aoss-retrieve-semantic-20261218-143457  |  InProgress |
+# +-----------------------------------+------------------------------------------+-------------+
+
+# status of one job
+aws bedrock get-evaluation-job --region "$AWS_REGION"   \
+    --job-identifier "$JOB_ARN"     \
+    --query "{status:status,fail:failureMessages}"
+
+# {
+#     "status": "Completed",
+#     "fail": null
+# }
+```
+
+---
+
+#### Check out result
+
+```sh
+aws s3 ls "s3://${BUCKET_DS}/evaluation/rag/aoss/" --recursive
+aws s3 cp "s3://${BUCKET_DS}/evaluation/rag/aoss/" ./kb/lab_opensearch_serverless/eval-result/ --recursive
+
+# per-prompt scores + judge reasoning are in the *.jsonl output files
+find ./kb/lab_opensearch_serverless/eval-result/ -name "*.jsonl"
+```
+
+---
+
+![eval_rag_opensearch_serverless](./img/eval_rag_opensearch_serverless.png)
+
+- Interpretation:
+  - `Builtin.ContextRelevance`: how relevant the retrieved chunks are to the query (0–1).
+  - `Builtin.ContextCoverage`: how much of the ground-truth answer is covered by the retrieved chunks (0–1).
+  - `SEMANTIC` vs `HYBRID`: hybrid usually helps when queries contain exact terms (alert names, commands, runbook IDs) that pure vector similarity can miss.
 
 ---
 
 ### Cleanup
 
-OpenSearch Serverless is billed while the collection exists, so delete it when you are done.
-
 ```sh
+# remove data source
 aws bedrock-agent delete-data-source --region "$AWS_REGION" --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID"
-
+# remove kb
 aws bedrock-agent delete-knowledge-base --region "$AWS_REGION" --knowledge-base-id "$KB_ID"
 
-# deleting the knowledge base does not delete the vector store
+# remove collection
 aws opensearchserverless delete-collection --region "$AWS_REGION" --id "$COLLECTION_ID"
 
-# policies (after the collection is deleted)
+# remove policies 
 aws opensearchserverless delete-access-policy   --region "$AWS_REGION" --name "${AOSS_COLLECTION}-access" --type data
 aws opensearchserverless delete-security-policy --region "$AWS_REGION" --name "${AOSS_COLLECTION}-net"    --type network
 aws opensearchserverless delete-security-policy --region "$AWS_REGION" --name "${AOSS_COLLECTION}-enc"    --type encryption
+
+# evaluation jobs and artifacts
+export JOB_ARNS=$(aws bedrock list-evaluation-jobs --region "$AWS_REGION" --name-contains aoss-retrieve --query "jobSummaries[].jobArn" --output text)
+aws bedrock batch-delete-evaluation-job --region "$AWS_REGION" --job-identifiers $JOB_ARNS
+
+aws s3 rm "s3://${BUCKET_DS}/evaluation/rag/aoss/" --recursive
+aws s3 rm "s3://${BUCKET_DS}/evaluation/datasets/rag/" --recursive
+rm -rf ./kb/lab_opensearch_serverless/eval-result
 ```

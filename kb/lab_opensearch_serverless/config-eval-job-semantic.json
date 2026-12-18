@@ -1,0 +1,46 @@
+{
+  "jobName": "aoss-retrieve-semantic-20261218-142354",
+  "applicationType": "RagEvaluation",
+  "roleArn": "arn:aws:iam::099139718958:role/aws-bedrock-note-dev-bedrock-eval",
+  "evaluationConfig": {
+    "automated": {
+      "datasetMetricConfigs": [
+        {
+          "taskType": "General",
+          "dataset": {
+            "name": "linux-rag-qa-3",
+            "datasetLocation": {
+              "s3Uri": "s3://aws-bedrock-note-dev-us-east-1/evaluation/datasets/rag/linux-rag-qa-3.jsonl"
+            }
+          },
+          "metricNames": ["Builtin.ContextRelevance", "Builtin.ContextCoverage"]
+        }
+      ],
+      "evaluatorModelConfig": {
+        "bedrockEvaluatorModels": [
+          { "modelIdentifier": "us.anthropic.claude-haiku-4-5-20251001-v1:0" }
+        ]
+      }
+    }
+  },
+  "inferenceConfig": {
+    "ragConfigs": [
+      {
+        "knowledgeBaseConfig": {
+          "retrieveConfig": {
+            "knowledgeBaseId": "VDDOMPIXCS",
+            "knowledgeBaseRetrievalConfiguration": {
+              "vectorSearchConfiguration": {
+                "numberOfResults": 3,
+                "overrideSearchType": "SEMANTIC"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "outputDataConfig": {
+    "s3Uri": "s3://aws-bedrock-note-dev-us-east-1/evaluation/rag/aoss/retrieve-semantic/"
+  }
+}
